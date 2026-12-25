@@ -6,6 +6,10 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-25
+
+### Added
+
 - Source original media access (Wave 9): `GET /api/v1/sources/{id}/content`
   now streams stored originals with single HTTP byte ranges, correct media
   types, `no-store`/`nosniff` headers, safe download names, privacy-revision

@@ -44,8 +44,8 @@ Optional extras:
 
 ### Desktop (Windows)
 
-1. Install from the latest `Qualix_0.1.3_x64-setup.exe` (NSIS) or
-   `Qualix_0.1.3_x64_en-US.msi` release asset, or run the portable zip.
+1. Install from the latest `Qualix_0.1.4_x64-setup.exe` (NSIS) or
+   `Qualix_0.1.4_x64_en-US.msi` release asset, or run the portable zip.
 2. Launch **Qualix**. The shell starts the bundled engine on a free loopback
    port and opens the React workbench in a native 1440×900 window.
 3. First launch opens/creates a project in `Documents/qualix/study.qlx` unless
@@ -240,7 +240,7 @@ project. The native Tauri menu rebuilds with the saved language on launch or
 the next project switch. Project content, code names, query syntax, serialized
 enum values and audit records are never translated.
 
-All application-owned interface surfaces are translated in both English and Simplified Chinese: the React workbench (all panels and shared dialogs), the classic workspace HTML/JS (ribbon, forms, views, generated tables, notices and statuses) and Tauri desktop menu/dialog labels. Project content, code/case/attribute names, query syntax, serialized enum values, audit records and backend diagnostic messages are not translated. Native media extraction and the localized interface are included in v0.1.3.
+All application-owned interface surfaces are translated in both English and Simplified Chinese: the React workbench (all panels and shared dialogs), the classic workspace HTML/JS (ribbon, forms, views, generated tables, notices and statuses) and Tauri desktop menu/dialog labels. Project content, code/case/attribute names, query syntax, serialized enum values, audit records and backend diagnostic messages are not translated. Native media extraction and the localized interface are included in v0.1.4.
 
 ## 9. Troubleshooting
 

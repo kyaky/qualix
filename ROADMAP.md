@@ -1,6 +1,6 @@
 # Qualix Roadmap
 
-Status snapshot: **2026-12-25** · v0.1.3 · open-source AGPL-3.0-or-later release.
+Status snapshot: **2026-12-25** · v0.1.4 · open-source AGPL-3.0-or-later release.
 
 Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validation · 🚧 in progress · ⏳ planned
 
