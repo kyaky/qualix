@@ -13,7 +13,7 @@ from typing import Any
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -2261,13 +2261,251 @@ async def api_source_update(proj: Project, request: Request, app: WebApp):
     return {"source": src}
 
 
-@_wrap
-async def api_source_content(proj: Project, request: Request, app: WebApp):
+def _content_range(header: str, total: int) -> tuple[int, int] | None:
+    """Parse a single HTTP byte range; None means invalid/unsatisfiable."""
+    if not header.startswith("bytes=") or "," in header:
+        return None
+    spec = header[6:].strip()
+    if not spec or "-" not in spec:
+        return None
+    start_raw, end_raw = spec.split("-", 1)
+    try:
+        if start_raw == "":
+            suffix = int(end_raw)
+            if suffix <= 0:
+                return None
+            start = max(0, total - suffix)
+            end = total - 1
+        else:
+            start = int(start_raw)
+            end = int(end_raw) if end_raw else total - 1
+    except ValueError:
+        return None
+    if start < 0 or end < start or start >= total:
+        return None
+    return start, min(end, total - 1)
+
+
+def _safe_content_disposition(fmt: str, name: str, metadata: dict[str, Any],
+                              inline: bool) -> str:
+    from urllib.parse import quote
+    base = ""
+    source_file = metadata.get("source_file")
+    if isinstance(source_file, str) and source_file.strip():
+        base = Path(source_file.replace("\\", "/")).name
+    if not base:
+        base = name or "source"
+    base = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_", base).strip() or "source"
+    if not Path(base).suffix:
+        base += sources_svc.original_extension(fmt, metadata)
+    ascii_name = base.encode("ascii", "ignore").decode("ascii").strip() or "source"
+    ascii_name = ascii_name.replace('"', "_")[:120]
+    disposition = "inline" if inline else "attachment"
+    return f'{disposition}; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(base[:200])}'
+
+
+async def api_source_content(request: Request):
+    """Stream a stored source original with privacy, range and safe headers."""
+    app: WebApp = request.app.state.qualix
     sid = request.path_params["source_id"]
-    data = sources_svc.get_content(proj, sid)
-    if data is None:
-        raise KeyError(f"source has no imported file content: {sid}")
-    return Response(content=data, media_type="application/octet-stream")
+    no_store = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    proj = None
+    try:
+        proj = app.project(readonly=True)
+        row = proj.query_one(
+            "SELECT s.format, s.metadata, s.blob_sha256, s.content, s.sha256, "
+            "i.name FROM sources s JOIN items i ON i.id = s.item_id "
+            "WHERE s.item_id = ?", (sid,))
+        if row is None:
+            return JSONResponse(
+                {"error": f"source not found: {sid}"}, status_code=404,
+                headers=no_store)
+        try:
+            expected = _parse_privacy_revision(
+                request.query_params.get("expected_privacy_revision")
+                or request.query_params.get("rev"))
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400, headers=no_store)
+        current_rev = logbook_svc.privacy_revision(proj)
+        if expected is not None and expected != current_rev:
+            return JSONResponse(
+                {"error": "source privacy state changed; reload the source"},
+                status_code=409, headers=no_store)
+        fmt = str(row["format"] or "text")
+        try:
+            metadata = json.loads(row["metadata"] or "{}")
+            if not isinstance(metadata, dict):
+                metadata = {}
+        except (TypeError, ValueError):
+            metadata = {}
+        blob_sha = row["blob_sha256"]
+        raw_content = row["content"]
+        content_bytes: bytes | None = None
+        if blob_sha:
+            total = proj.scalar(
+                "SELECT size_bytes FROM source_blobs WHERE sha256 = ?",
+                (blob_sha,))
+            if total is None:
+                return JSONResponse(
+                    {"error": f"source original blob is missing: {sid}"},
+                    status_code=404, headers=no_store)
+            total = int(total)
+            head_row = proj.query_one(
+                "SELECT substr(data, 1, 32) AS head FROM source_blobs "
+                "WHERE sha256 = ?", (blob_sha,))
+            head = bytes(head_row["head"] or b"") if head_row else b""
+        elif raw_content is not None:
+            content_bytes = bytes(raw_content)
+            total = len(content_bytes)
+            head = content_bytes[:32]
+        else:
+            return JSONResponse(
+                {"error": f"source has no imported file content: {sid}"},
+                status_code=404, headers=no_store)
+        if total <= 0:
+            return JSONResponse(
+                {"error": f"source original is empty: {sid}"},
+                status_code=404, headers=no_store)
+        mime = sources_svc.original_mime_type(fmt, metadata)
+        if fmt in sources_svc.ORIGINAL_MEDIA_FORMATS:
+            detected = sources_svc.sniff_media_container(fmt, head)
+            if detected is not None:
+                mime = detected[1]
+            elif mime.endswith("/*"):
+                mime = "application/octet-stream"
+        previewable = fmt in sources_svc.PREVIEWABLE_FORMATS
+        if not previewable:
+            mime = "application/octet-stream"
+        start, end = 0, total - 1
+        status = 200
+        range_header = request.headers.get("range")
+        if range_header:
+            parsed = _content_range(range_header, total)
+            if parsed is None:
+                return JSONResponse(
+                    {"error": "unsatisfiable byte range"}, status_code=416,
+                    headers={**no_store, "Content-Range": f"bytes */{total}"})
+            start, end = parsed
+            status = 206
+        length = end - start + 1
+        headers = {
+            **no_store,
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
+            "Content-Disposition": _safe_content_disposition(
+                fmt, str(row["name"] or "source"), metadata, previewable),
+        }
+        if status == 206:
+            headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+
+        def stream_chunks():
+            project2 = None
+            try:
+                project2 = Project.open(app.project_path, readonly=True)
+                if expected is not None \
+                        and logbook_svc.privacy_revision(project2) != expected:
+                    return
+                if blob_sha:
+                    current = project2.scalar(
+                        "SELECT blob_sha256 FROM sources WHERE item_id = ?", (sid,))
+                    if current != blob_sha:
+                        return
+                    rowid = project2.scalar(
+                        "SELECT rowid FROM source_blobs WHERE sha256 = ?",
+                        (blob_sha,))
+                    if rowid is None:
+                        return
+                    if hasattr(project2.conn, "blobopen"):
+                        with project2.conn.blobopen(
+                                "source_blobs", "data", int(rowid),
+                                readonly=True) as blob:
+                            pos, remaining = start, length
+                            while remaining > 0:
+                                chunk = bytes(blob[pos:pos + min(1048576, remaining)])
+                                if not chunk:
+                                    break
+                                yield chunk
+                                pos += len(chunk)
+                                remaining -= len(chunk)
+                    else:
+                        data = project2.scalar(
+                            "SELECT data FROM source_blobs WHERE sha256 = ?",
+                            (blob_sha,))
+                        data = bytes(data or b"")
+                        pos, remaining = start, length
+                        while remaining > 0:
+                            chunk = data[pos:pos + min(1048576, remaining)]
+                            if not chunk:
+                                break
+                            yield chunk
+                            pos += len(chunk)
+                            remaining -= len(chunk)
+                elif content_bytes is not None:
+                    pos, remaining = start, length
+                    while remaining > 0:
+                        chunk = content_bytes[pos:pos + min(1048576, remaining)]
+                        if not chunk:
+                            break
+                        yield chunk
+                        pos += len(chunk)
+                        remaining -= len(chunk)
+            except Exception:
+                return
+            finally:
+                if project2 is not None:
+                    try:
+                        project2.close()
+                    except Exception:
+                        pass
+
+        return StreamingResponse(
+            stream_chunks(), status_code=status, media_type=mime,
+            headers=headers)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400, headers=no_store)
+    finally:
+        if proj is not None:
+            try:
+                proj.close()
+            except Exception:
+                pass
+
+
+@_wrap
+async def api_source_original_attach(proj: Project, request: Request, app: WebApp):
+    sid = request.path_params["source_id"]
+    content_type = request.headers.get("content-type", "").lower()
+    if not content_type.startswith("multipart/form-data"):
+        raise ValueError("original attachment requires multipart/form-data")
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        raise ValueError("file is required (multipart field 'file')")
+    expected_rev = _parse_privacy_revision(
+        form.get("expected_privacy_revision") or None)
+    limit = sources_svc.original_byte_limit()
+    with tempfile.TemporaryDirectory(prefix="qualix-original-") as td:
+        temp_path = Path(td) / "original.bin"
+        total = 0
+        with temp_path.open("wb") as handle:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise ValueError("uploaded file chunk must be bytes")
+                total += len(chunk)
+                if total > limit:
+                    raise ValueError(
+                        f"selected original exceeds the {limit} byte limit")
+                handle.write(chunk)
+        if total == 0:
+            raise ValueError("selected original file is empty")
+        src = sources_svc.attach_original_path(
+            proj, sid, temp_path,
+            filename=getattr(upload, "filename", None),
+            expected_privacy_revision=expected_rev)
+    return {"source": src}
 
 
 # -- API: references ------------------------------------------------------
@@ -6017,6 +6255,8 @@ def create_app(project_path: str | Path) -> Starlette:
               methods=["PATCH"]),
         Route("/api/sources/{source_id}", api_source_update, methods=["PATCH"]),
         Route("/api/sources/{source_id}/content", api_source_content),
+        Route("/api/sources/{source_id}/original", api_source_original_attach,
+              methods=["POST"]),
         Route("/api/references", api_reference_create, methods=["POST"]),
         Route("/api/references/in-vivo", api_reference_in_vivo, methods=["POST"]),
         Route("/api/references/batch", api_reference_batch, methods=["POST"]),

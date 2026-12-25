@@ -2276,5 +2276,16 @@
   "classic.import.untitledSource": "未命名资料",
   "classic.report.formatXlsx": "XLSX 工作簿",
   "classic.report.formatDocx": "DOCX 报告",
-  "classic.report.saveAsItem": "保存为报告条目"
+  "classic.report.saveAsItem": "保存为报告条目",
+  "source.original.title": "原始文件",
+  "source.original.download": "下载原件",
+  "source.original.attach": "关联本地文件…",
+  "source.original.missing": "此资料未存储原始媒体文件。你可以关联有权使用的本地文件；其字节会复制到项目中，不会保留原始路径。",
+  "source.original.privacyNote": "原始媒体仅在当前隐私版本下提供；已撤回内容会立即不可用。",
+  "source.original.confirmTitle": "关联原始文件",
+  "source.original.confirmBody": "将 {name}（{size}）作为此资料的 {format} 原件关联？",
+  "source.original.confirmHint": "文件内容会经过校验并复制到项目数据库。不会保存所选文件系统路径，此关联操作可撤销。",
+  "source.original.confirmAction": "关联原件",
+  "source.original.attaching": "正在关联…",
+  "source.original.attachFailed": "无法关联原始文件。"
 }

@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import unicodedata
 import zipfile
@@ -20,6 +21,136 @@ from . import audit as audit_svc
 from . import items as items_svc
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+
+ORIGINAL_MEDIA_FORMATS = {
+    SourceFormat.PDF, SourceFormat.PICTURE, SourceFormat.AUDIO,
+    SourceFormat.VIDEO,
+}
+PREVIEWABLE_FORMATS = ORIGINAL_MEDIA_FORMATS
+DEFAULT_MAX_SOURCE_ORIGINAL_BYTES = 64 * 1024 * 1024
+
+_FORMAT_MIME = {
+    SourceFormat.PDF: "application/pdf",
+    SourceFormat.PICTURE: "image/*",
+    SourceFormat.AUDIO: "audio/mpeg",
+    SourceFormat.VIDEO: "video/mp4",
+    SourceFormat.HTML: "application/octet-stream",
+    SourceFormat.DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+_CONTAINER_MIME = {
+    "pdf": "application/pdf",
+    "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
+    "bmp": "image/bmp", "tiff": "image/tiff", "webp": "image/webp",
+    "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
+    "flac": "audio/flac", "m4a": "audio/mp4",
+    "mp4": "video/mp4", "webm": "video/webm", "avi": "video/x-msvideo",
+    "ogv": "video/ogg", "mov": "video/quicktime", "mpeg": "video/mpeg",
+    "flv": "video/x-flv",
+}
+_CONTAINER_SUFFIX = {
+    "pdf": ".pdf", "jpeg": ".jpg", "png": ".png", "gif": ".gif",
+    "bmp": ".bmp", "tiff": ".tif", "webp": ".webp",
+    "mp3": ".mp3", "wav": ".wav", "ogg": ".ogg", "flac": ".flac",
+    "m4a": ".m4a", "mp4": ".mp4", "webm": ".webm", "avi": ".avi",
+    "ogv": ".ogv", "mov": ".mov", "mpeg": ".mpeg", "flv": ".flv",
+}
+
+
+def _format_mime(fmt: str | None) -> str:
+    return _FORMAT_MIME.get(str(fmt or ""), "application/octet-stream")
+
+
+def sniff_media_container(fmt: str, head: bytes) -> tuple[str, str] | None:
+    """Validate media bytes against a source format; return (container, mime)."""
+    h = bytes(head[:32])
+    container: str | None = None
+    if fmt == SourceFormat.PDF:
+        container = "pdf" if h.startswith(b"%PDF-") else None
+    elif fmt == SourceFormat.PICTURE:
+        if h.startswith(b"\xff\xd8\xff"):
+            container = "jpeg"
+        elif h.startswith(b"\x89PNG\r\n\x1a\n"):
+            container = "png"
+        elif h.startswith(b"GIF87a") or h.startswith(b"GIF89a"):
+            container = "gif"
+        elif h.startswith(b"BM"):
+            container = "bmp"
+        elif h.startswith(b"II*\x00") or h.startswith(b"MM\x00*"):
+            container = "tiff"
+        elif h.startswith(b"RIFF") and h[8:12] == b"WEBP":
+            container = "webp"
+    elif fmt == SourceFormat.AUDIO:
+        if h.startswith(b"ID3") or h[:2] in (
+                b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+            container = "mp3"
+        elif h.startswith(b"RIFF") and h[8:12] == b"WAVE":
+            container = "wav"
+        elif h.startswith(b"OggS"):
+            container = "ogg"
+        elif h.startswith(b"fLaC"):
+            container = "flac"
+        elif h[4:8] == b"ftyp":
+            container = "m4a"
+    elif fmt == SourceFormat.VIDEO:
+        if h.startswith(b"\x1aE\xdf\xa3"):
+            container = "webm"
+        elif h.startswith(b"RIFF") and h[8:12] == b"AVI ":
+            container = "avi"
+        elif h.startswith(b"OggS"):
+            container = "ogv"
+        elif h[4:8] == b"ftyp":
+            container = "mp4"
+        elif h[4:8] in (b"moov", b"mdat", b"wide"):
+            container = "mov"
+        elif h.startswith(b"\x00\x00\x01\xba"):
+            container = "mpeg"
+        elif h.startswith(b"FLV\x01"):
+            container = "flv"
+    if container is None:
+        return None
+    return container, _CONTAINER_MIME[container]
+
+
+def original_byte_limit() -> int:
+    raw = os.environ.get("QUALIX_MAX_SOURCE_ORIGINAL_BYTES", "").strip()
+    if not raw:
+        return DEFAULT_MAX_SOURCE_ORIGINAL_BYTES
+    try:
+        value = int(raw, 10)
+    except ValueError:
+        raise ValueError(
+            "QUALIX_MAX_SOURCE_ORIGINAL_BYTES must be a positive integer") from None
+    if value <= 0:
+        raise ValueError(
+            "QUALIX_MAX_SOURCE_ORIGINAL_BYTES must be a positive integer")
+    return value
+
+
+def original_mime_type(fmt: str | None, metadata: Any = None) -> str:
+    if isinstance(metadata, dict):
+        media = metadata.get("media")
+        if isinstance(media, dict):
+            mime = media.get("mime_type")
+            if isinstance(mime, str) and mime.strip():
+                return mime.strip()
+    return _format_mime(fmt)
+
+
+def original_extension(fmt: str | None, metadata: Any = None) -> str:
+    if isinstance(metadata, dict):
+        media = metadata.get("media")
+        if isinstance(media, dict):
+            container = media.get("container")
+            if isinstance(container, str) and container in _CONTAINER_SUFFIX:
+                return _CONTAINER_SUFFIX[container]
+    return {
+        SourceFormat.PDF: ".pdf", SourceFormat.PICTURE: ".img",
+        SourceFormat.AUDIO: ".audio", SourceFormat.VIDEO: ".video",
+        SourceFormat.HTML: ".html", SourceFormat.MARKDOWN: ".md",
+        SourceFormat.DOCX: ".docx", SourceFormat.DATASET: ".csv",
+    }.get(str(fmt or ""), ".bin")
 
 
 def get(project: Project, item_id: str) -> dict[str, Any] | None:
@@ -47,6 +178,27 @@ def get(project: Project, item_id: str) -> dict[str, Any] | None:
             d[key] = json.loads(d.get(key) or "{}")
         except json.JSONDecodeError:
             d[key] = {}
+    original = {"available": False, "format": d.get("format") or "text"}
+    if d["has_content"]:
+        size = None
+        if d.get("blob_sha256"):
+            size = project.scalar(
+                "SELECT size_bytes FROM source_blobs WHERE sha256 = ?",
+                (d["blob_sha256"],))
+        if size is None and raw_content is not None:
+            size = len(raw_content)
+        media = d["metadata"].get("media") if isinstance(d["metadata"], dict) else None
+        media = media if isinstance(media, dict) else {}
+        original = {
+            "available": size is not None,
+            "format": d.get("format") or "text",
+            "byte_length": int(size) if size is not None else None,
+            "sha256": d.get("blob_sha256") or d.get("sha256"),
+            "container": media.get("container"),
+            "mime_type": media.get("mime_type") or _format_mime(d.get("format")),
+            "filename": media.get("filename"),
+        }
+    d["original"] = original
     return d
 
 
@@ -2023,3 +2175,96 @@ def reindex_fts(project: Project) -> int:
         )
     project.commit()
     return len(rows)
+
+def attach_original_path(project: Project, item_id: str, path: str | Path, *,
+                         filename: str | None = None,
+                         expected_privacy_revision: int | None = None) -> dict[str, Any]:
+    """Attach an explicitly chosen local original to an existing media source.
+
+    The selected path is never persisted; only validated bytes, container,
+    length and digest are stored.  The operation is journaled and undone by
+    restoring the prior ``sources`` row metadata and blob reference.
+    """
+    if project.readonly:
+        raise PermissionError("project is opened read-only")
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise ValueError("selected original file does not exist")
+    src = get(project, item_id)
+    if src is None:
+        raise KeyError(f"source not found: {item_id}")
+    fmt = str(src.get("format") or "")
+    if fmt not in ORIGINAL_MEDIA_FORMATS:
+        raise ValueError(
+            "original attachment is supported only for pdf, picture, audio "
+            "and video sources")
+    limit = original_byte_limit()
+    size = file_path.stat().st_size
+    if size < 1:
+        raise ValueError("selected original file is empty")
+    if size > limit:
+        raise ValueError(
+            f"selected original exceeds the {limit} byte limit")
+    try:
+        with file_path.open("rb") as handle:
+            head = handle.read(32)
+            digest_hash = hashlib.sha256(head)
+            read_total = len(head)
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest_hash.update(chunk)
+                read_total += len(chunk)
+    except OSError as exc:
+        raise ValueError(f"cannot read selected original file: {exc}") from exc
+    if read_total != size:
+        raise ValueError("selected original file changed while reading")
+    detected = sniff_media_container(fmt, head)
+    if detected is None:
+        raise ValueError(
+            f"selected file content does not match source format '{fmt}'")
+    container, mime_type = detected
+    digest = digest_hash.hexdigest()
+    from . import privacy_guard as privacy_guard_svc
+    with project.transaction():
+        privacy_guard_svc.check_privacy(
+            project, expected_privacy_revision, None,
+            subject="source original")
+        before_source = dict(project.query_one(
+            "SELECT * FROM sources WHERE item_id = ?", (item_id,)))
+        try:
+            stored = store_blob_path(
+                project, file_path, sha256=digest, byte_length=size)
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        meta = src.get("metadata") if isinstance(src.get("metadata"), dict) else {}
+        meta = dict(meta)
+        meta["media"] = {
+            "extracted": True,
+            "subtype": fmt,
+            "container": container,
+            "mime_type": mime_type,
+            "byte_length": size,
+            "sha256": stored,
+            "origin": "relinked",
+        }
+        now = utcnow()
+        project.execute(
+            "UPDATE sources SET blob_sha256 = ?, metadata = ?, modified_at = ? "
+            "WHERE item_id = ?",
+            (stored, json.dumps(meta, ensure_ascii=False), now, item_id))
+        after_source = dict(project.query_one(
+            "SELECT * FROM sources WHERE item_id = ?", (item_id,)))
+        audit_svc.record_command(
+            project, "source.original.attach",
+            event_type="source.original_attached", item_id=item_id,
+            detail={"format": fmt, "container": container,
+                    "byte_length": size, "sha256": stored},
+            forward={"op": "restore_rows", "table": "sources",
+                     "key": "item_id", "rows": [after_source]},
+            inverse={"op": "restore_rows", "table": "sources",
+                     "key": "item_id", "rows": [before_source]})
+        project.touch()
+    return get(project, item_id)  # type: ignore[return-value]
+

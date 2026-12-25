@@ -37,6 +37,7 @@ import LogbookPanel from "./LogbookPanel";
 import PromptChatPanel from "./PromptChatPanel";
 import PrivacyPanel from "./PrivacyPanel";
 import DatasetPanel, { type DatasetGridViewState } from "./DatasetPanel";
+import SourceMediaPanel from "./SourceMediaPanel";
 import SurveyImportWizard from "./SurveyImportWizard";
 import { useI18n, type MessageKey, type MessageVars } from "./i18n";
 import { Modal, ConfirmDialog, PromptDialog } from "./components/Modal";
@@ -2323,6 +2324,18 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+
+                    <SourceMediaPanel
+                      source={activeSource.source}
+                      privacyRevision={Math.max(project?.privacy_revision ?? 0, observedPrivacyRevision)}
+                      busy={busy}
+                      onAttached={async () => {
+                        await fetchProject();
+                        await loadSourceDetail(activeSource.source.item_id, {
+                          origin: sourceOrigin, switchTab: false,
+                        });
+                      }}
+                    />
 
                     {(activeSource.source.format === "dataset" || activeSource.source.metadata?.dataset === true) && activeSource.source.metadata?.layout === "per_response" && (
                       <DatasetPanel

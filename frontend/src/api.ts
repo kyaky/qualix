@@ -562,6 +562,16 @@ export interface ProjectResponse {
   privacy_revision?: number;
 }
 
+export interface SourceOriginal {
+  available: boolean;
+  format: string;
+  byte_length?: number | null;
+  sha256?: string | null;
+  container?: string | null;
+  mime_type?: string | null;
+  filename?: string | null;
+}
+
 export interface SourceRow {
   item_id: string;
   name: string;
@@ -571,6 +581,7 @@ export interface SourceRow {
   char_count: number;
   has_content?: boolean;
   modified_at?: string;
+  original?: SourceOriginal;
 }
 
 export interface CodeCounts {
@@ -1562,6 +1573,21 @@ export const apiV1 = {
     draft_started_at?: string;
     scan_pii?: boolean;
   }) => post<{ source: SourceRow; consent_state?: string; pii_scan?: { total: number; counts: Record<string, number>; warns: boolean; findings: Array<Record<string, unknown>>; truncated: boolean } }>("/sources", body),
+  sourceContentUrl: (sourceId: string, expectedPrivacyRevision?: number) => {
+    const q = expectedPrivacyRevision !== undefined
+      ? `?expected_privacy_revision=${encodeURIComponent(String(expectedPrivacyRevision))}`
+      : "";
+    return `${API_BASE}/sources/${encodeURIComponent(sourceId)}/content${q}`;
+  },
+  attachSourceOriginal: (sourceId: string, file: File, expectedPrivacyRevision?: number) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (expectedPrivacyRevision !== undefined) {
+      form.append("expected_privacy_revision", String(expectedPrivacyRevision));
+    }
+    return upload<{ source: SourceRow }>(
+      `/sources/${encodeURIComponent(sourceId)}/original`, form);
+  },
   codes: () =>
     api<{ codes: CodeRow[]; hierarchy: unknown }>("/codes").then((r) => r.codes),
   codesSummary: () =>

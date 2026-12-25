@@ -2579,3 +2579,12 @@ tbody tr:hover {
 .dataset-link:hover, .dataset-link:focus-visible { color: #3d1a63; }
 
 .sidebar-locale-error { margin: 0 2px; font-size: 10px; line-height: 1.35; color: #9a3412; }
+
+.source-media { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.source-media-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.source-media-actions { display: inline-flex; gap: 6px; align-items: center; }
+.source-media-preview { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.source-media-image { max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; border: 1px solid var(--border, #e4dfe9); background: #fff; align-self: flex-start; }
+.source-media-frame { width: 100%; height: 70vh; border: 1px solid var(--border, #e4dfe9); border-radius: 8px; background: #fff; }
+.source-media-audio { width: 100%; max-width: 720px; }
+.source-media-video { width: 100%; max-height: 70vh; border-radius: 8px; background: #000; }

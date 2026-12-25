@@ -2276,5 +2276,16 @@
   "classic.import.untitledSource": "Untitled source",
   "classic.report.formatXlsx": "XLSX workbook",
   "classic.report.formatDocx": "DOCX report",
-  "classic.report.saveAsItem": "Save as report item"
+  "classic.report.saveAsItem": "Save as report item",
+  "source.original.title": "Original file",
+  "source.original.download": "Download original",
+  "source.original.attach": "Attach local file…",
+  "source.original.missing": "No original media file is stored for this source. You can attach a local file you are authorized to use; its bytes are copied into the project and the path is not retained.",
+  "source.original.privacyNote": "Original media is served only with the current privacy revision; withdrawn content becomes unavailable immediately.",
+  "source.original.confirmTitle": "Attach original file",
+  "source.original.confirmBody": "Attach {name} ({size}) as the {format} original for this source?",
+  "source.original.confirmHint": "The file content is validated and copied into the project database. The selected filesystem path is not saved, and the attachment can be undone.",
+  "source.original.confirmAction": "Attach original",
+  "source.original.attaching": "Attaching…",
+  "source.original.attachFailed": "Could not attach the original file."
 }

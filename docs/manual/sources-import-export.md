@@ -20,6 +20,16 @@ count and coded-passage counts. Sources can be renamed or deleted from the
 reader header; deletion removes its coding/annotations (undoable). The
 Sources list is flat - use `mkdir` / API to organise folders.
 
+For PDF, picture, audio and video sources, the reader also shows an **Original
+file** panel: stored originals can be previewed (images, PDF iframe, audio and
+video with HTTP byte-range seeking) and downloaded. The content endpoint
+serves bytes only with the current privacy revision, sends `no-store` and
+non-sniff headers, and uses safe download names; HTML and unknown formats are
+download-only. When an original is missing (for example external media in a
+native import), **Attach local file…** validates a user-selected file against
+the source format, copies it into the project blob store without retaining the
+filesystem path, and records an undoable audit event.
+
 PII scanning: projects default to scanning imported text for personal data;
 warnings appear as a notice ("Possible personal data found …") and in the
 Privacy tab. Per-call opt-out and project defaults are CLI/API features

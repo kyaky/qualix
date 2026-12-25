@@ -6,6 +6,15 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+- Source original media access (Wave 9): `GET /api/v1/sources/{id}/content`
+  now streams stored originals with single HTTP byte ranges, correct media
+  types, `no-store`/`nosniff` headers, safe download names, privacy-revision
+  fences and fresh-connection revocation checks; HTML/unknown formats are
+  download-only. Media sources show an Original file panel with preview and
+  download, and missing originals can be relinked through the validated,
+  bounded multipart endpoint (`POST /api/v1/sources/{id}/original`) with
+  confirmation, no persisted filesystem path and undo/redo journal support.
+
 ## [0.1.3] - 2026-12-25
 
 ### Added
