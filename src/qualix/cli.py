@@ -36,7 +36,7 @@ from .services import (
 )
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
-                  help="qualix — local SQLite qualitative data analysis workbench")
+                  help="qualix - local SQLite qualitative data analysis workbench")
 _state: dict = {"project": None, "json": False}
 
 
@@ -3643,6 +3643,11 @@ def case_code_cmd(
             start_x, length_x = 0, 1
             kwargs = {"ref_type": "rows", "start_y": int(row),
                       "length_y": 1, "start_z": col}
+            # Per-response datasets store evidence on generated response
+            # sources; resolve the anchor row coordinate to its response.
+            row_source = cases_svc.dataset_row_source(p, source_id, int(row))
+            if row_source:
+                source_id = row_source
         # Case-context coding must not attribute evidence from material that
         # belongs exclusively to another case: the requested passage/row has
         # to overlap one of THIS case's attachment ranges.

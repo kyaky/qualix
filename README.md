@@ -197,7 +197,7 @@ disabled by default - see [Native project compatibility](#native-project-compati
 | Input | Windows | macOS | Notes |
 |---|---|---|---|
 | **`.qlx`** (Qualix native) | ✅ | ✅ | Single SQLite file, schema v5 with transactional migration |
-| **`.nvp`** (NVivo Windows database) | ✅ native (verified on R14.23.0 sample) | conversion required | Temporary copy → SQL Server LocalDB → shared bridge → `.qlx`; original file is never attached or modified. Incomplete for survey datasets, typed attributes and executable queries/matrices |
+| **`.nvp`** (NVivo Windows database) | ✅ native (verified on R14.23.0 sample) | conversion required | Temporary copy → SQL Server LocalDB → shared bridge → `.qlx`; original file is never attached or modified. Survey datasets materialize as per-response sources with cell regions; typed attributes simplified; executable queries/matrices remain metadata-only |
 | **`.nvp15`** (NVivo Windows database) | ⚠️ same native path, not separately verified | conversion required | Treat as best-effort until validated on a real `.nvp15` sample |
 | **`.nvpx`** (NVivo for Mac database) | conversion required | 🧪 experimental, disabled by default | SQL Anywhere 16 adapter skeleton. Requires `QUALIX_ENABLE_NVPX=1`, an installed SQL Anywhere runtime and explicit `QUALIX_SQLANY_CONNECT` credentials; not yet validated with a real populated Mac project |
 | **`.qdpx`** (REFI-QDA project) | ✅ | ✅ | Standard import/export with v2 loss reporting + Qualix extension sidecar |
@@ -226,11 +226,15 @@ Alumnae Survey** (Project.Version 20.8.0.3). After import: 104 codes, 520 cases,
 9,861 attribute values, **6,318 coding references imported out of 17,465 `NodeReference` rows**
 (the remaining 11,147 are skipped and reported in the loss diagnostics, predominantly Type 14
 matrix/result connection nodes), 3 sources + 3 memos, 8 sets, 13 queries and 16 matrices.
-Search, codebook, cases, reports, QDPX export, self-check and audit verification pass in that run.
-Known limits: survey dataset rows/cell-region references are incomplete, typed attributes/options
-are simplified, queries and matrices are imported as metadata/raw XML and cannot be executed by
-Qualix, and the original media blobs are not extracted. No other NVivo version or sample has been
-verified.
+Survey datasets are now fully materialized: all 519 rows become generated per-response sources
+with 2,608 cell regions, 519 case bindings, 6,312 cell references plus 6 structural whole-column
+references, and `case code --row --col` resolves to the response source. Search, codebook, cases,
+reports, QDPX export, self-check, audit verification, undo/redo and dataset-scoped queries pass in
+that run. Known limits: typed attributes fall back to text when native sentinel values
+("Unassigned"/"Not Applicable") are present, queries and matrices are imported as metadata/raw XML
+and cannot be executed by Qualix, original media blobs are not extracted, and one attribute maps
+to a codable column rather than a physical classifying column (reported in import diagnostics).
+No other NVivo version or sample has been verified.
 
 See [`docs/NVIVO-COMPATIBILITY.md`](docs/NVIVO-COMPATIBILITY.md) for the format research, adapter
 design, version notes, known gaps and macOS `.nvpx` gates.
@@ -267,7 +271,7 @@ design, version notes, known gaps and macOS `.nvpx` gates.
 Completed and unfinished work is tracked in [`ROADMAP.md`](ROADMAP.md). Highlights of what is still open:
 
 - Complete native NVivo survey-dataset import (full dataset rows/columns, case-dataset row binding, cell-region references), typed attributes/options, media blobs and password-protected projects.
-- Decide and implement handling for unmapped Type 14 matrix/result nodes; resolve the known matrix-count discrepancy (30 of 32 cells exact in the parity fixture, two cells +1).
+- Type 14 result references stay skipped with exact loss reporting; the parity matrix discrepancy was traced to one post-matrix coding (historical matrices match 32/32; live counting is unchanged).
 - Executable mapping of imported NVivo queries/matrices/dynamic sets; event-log/users migration.
 - macOS `.nvpx` runtime gate (SQL Anywhere connect/extraction with a real populated Mac project), connection isolation and extraction timeouts, then a validated signed/notarized `.app`/`.dmg`.
 - Native import UX in the workbench (preview, entity selection, progress, drag-and-drop/file associations).

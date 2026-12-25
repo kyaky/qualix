@@ -50,11 +50,21 @@ Verified results on the official *Top High School Alumnae Survey*
 (the rest are skipped and reported, predominantly Type 14 matrix/result
 connection nodes), 3 sources + 3 memos, 8 sets, 13 queries, 16 matrices.
 
-Known limits after import: survey dataset rows/cell-region references are
-incomplete, typed attributes/options simplified, queries/matrices stored as
-metadata/raw XML (not executable), media blobs not extracted, password-
-protected projects not handled. `.nvp15` and older/newer versions are
-unverified. Details and roadmap: [`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md).
+Survey datasets are materialized end to end: 519 rows become generated
+per-response sources with 2,608 cell regions, all 519 rows bind to existing
+cases by respondent identifier, 6,312 cell references map onto regions with
+cell-local offsets (plus 6 structural whole-column references on the
+dataset anchor), dataset-scoped queries expand to the response sources, and
+`case code --row --col` resolves an anchor row/column to the right response.
+Typed attributes map from native `DataType` codes and fall back to text when
+native sentinel values are present.
+
+Known limits after import: the row-scoped original-value snapshot table and
+explicit select-domain options are not yet stored, QDPX does not yet project
+dataset cell references, queries/matrices are stored as metadata/raw XML (not
+executable), media blobs are not extracted, password-protected projects are
+not handled, and `.nvp15`/older versions are unverified. Details and roadmap:
+[`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md).
 
 ### macOS `.nvpx` (experimental)
 

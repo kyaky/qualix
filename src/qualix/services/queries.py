@@ -457,6 +457,16 @@ def sources_for_scope(project: Project, scope_ids: list[str] | None) -> list[str
                                   (linked,)):
                     add(linked)
             continue
+        ds_row = project.query_one(
+            "SELECT layout FROM datasets WHERE source_id = ?", (sid,))
+        if ds_row is not None and ds_row["layout"] == "per_response":
+            # Dataset scope covers the generated response sources, not the
+            # metadata-only anchor summary.
+            for row in project.query(
+                    "SELECT source_id FROM dataset_rows WHERE dataset_id = ? "
+                    "AND source_id IS NOT NULL ORDER BY row_index", (sid,)):
+                add(row["source_id"])
+            continue
         subtree_has_case = False
         for iid in items_svc.subtree_ids(project, sid):
             sub_row = items_svc.get(project, iid)

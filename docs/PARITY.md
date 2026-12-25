@@ -64,13 +64,15 @@ Additional verification (other test files):
 
 ## Known edge cases / limitations
 
-1. **Matrix row 5 +1 discrepancy** - reference cell counts for `Due to
-   regulations × Commercial Fishing = True/False` are 1 and 2; qualix's merged
-   intersection yields 2 and 3. The reference appears to collapse two
-   intersecting references that qualix keeps separate. The other 30 cells -
-   including the aggregate row (`Fishing industry decline`), which the
-   reference resolves to *own* references only in matrix queries - match
-   exactly.
+1. **Matrix row 5 +1 discrepancy (resolved as historical drift)** - reference
+   cell counts for `Due to regulations × Commercial Fishing = True` and
+   `× Recreational Fishing = True` are 1 and 2; qualix's live merged
+   intersection yields 2 and 3. The cause is a coding created on
+   22 July 2010 after the saved matrix result was generated on 28 June 2010
+   (`0830792c-8ee1-46f6-94cc-f7ad23542805`). Reconstructing the matrix with
+   references that existed at matrix creation time matches **32/32 cells** and
+   the historical reference multiset exactly. Live query semantics are kept
+   unchanged; only the live parity test documents the +1 drift.
 2. **Case/dataset row linkage** - for the `Attitudes on commercial fishing by
    community` matrix (rows are Cases, columns are Codes), the cell references
    live on the survey dataset and depend on case↔dataset-row bindings (role

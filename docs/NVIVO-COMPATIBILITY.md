@@ -8,9 +8,11 @@
   directory, attaches the copy to SQL Server LocalDB through an embedded PowerShell bridge, and
   imports a shared JSON payload into `.qlx`. It is **verified against one official NVivo R14.23.0
   Windows sample** (6,318 of 17,465 `NodeReference` rows imported; the remaining rows are reported
-  as skipped, predominantly Type 14 matrix/result nodes). Dataset rows/cell references, typed
-  attributes, media blobs and executable queries/matrices remain incomplete. `.nvp15` uses the same
-  path but has not been separately verified.
+  as skipped, predominantly Type 14 matrix/result nodes). Survey datasets are now fully
+  materialized: all rows become generated per-response sources with cell regions, case bindings,
+  cell-bound references and structural whole-column references. Typed attributes and native
+  special values are mapped conservatively, media blobs and executable queries/matrices remain
+  incomplete. `.nvp15` uses the same path but has not been separately verified.
 - **macOS `.nvpx`** is a SAP/Sybase SQL Anywhere 16 database, not SQL Server. Qualix ships an
   **experimental, disabled-by-default** adapter skeleton (`src/qualix/importers/nvpx_macos.py`).
   It requires `QUALIX_ENABLE_NVPX=1`, a locally installed SQL Anywhere runtime and explicit
@@ -52,8 +54,18 @@
 - `src/qualix/importers/nvp_project.py`（公共入口、检测、dispatch）
   - `detect_nvp_format(path)`：读取最多 64 KiB 前缀，按 MDF / SQL Anywhere 签名与厂商字符串识别 `nvp-project` / `nvpx-project`，冲突或损坏 header 直接拒绝。
   - `run_nvp_bridge(path)`：Windows `.nvp` 路径复制原文件到临时目录 → 内嵌 PowerShell (`System.Data.SqlClient`) attach LocalDB → 动态枚举表列（跳过二进制大字段）→ 输出与旧 bridge 兼容的 JSON → finally 强制 detach/drop 临时库并清理临时文件；自动尝试 `MSSQLLocalDB`、`QSRNVIVO20.6`、`QSRNVIVO12` 或环境变量 `QUALIX_NVIVO_SQL_INSTANCE`；`nvpx-project` 延迟分派到 `nvpx_macos.run_nvpx_bridge`。
+  - 动态 `Dataset_*` 表以 `complete: true` + 全部按 RowId 排序的行 + 列描述导出（不再只导出前 50 行；默认上限 `QUALIX_NVP_MAX_DATASET_ROWS=100000`，超限直接报错避免静默截断）；Decimal/整数/大 ID 以不变量字符串输出，保留 null vs 空串，日期转 ISO，行计数与 SQL `COUNT_BIG(*)` 校验一致。
   - `import_nvp_project(project, path)`：校验原文件 SHA-256 在读取前后不变，调用 `legacy_project.import_legacy_export`，整次导入为单个可 Undo 的 `legacy.import` command group，并在报告中记录格式、版本、原文件 hash 与原生实体统计。
   - `.nvpx` 默认禁用，由 `nvpx_macos.py`（见第 8 节）在显式开关 + SQL Anywhere 运行时 + 显式连接串下尝试；否则返回可操作错误（建议 QDPX/QDC 或转换）。
+- `src/qualix/importers/nvp_datasets.py`（native v5 数据集物化）
+  - 解析 `Source.MetaData` 的 `<DatasetColumns>`：物理 `ColumnN` 与元数据文档顺序一一对应，`DisplayOrder` 另存；Decimal→number、Integer→integer、String→text、Boolean→boolean、Date→date、CodeableString→codable/text。
+  - 每个数据行生成一个 per-response 文本 source（`Heading: answer` 块），每个非空 codable 单元格生成 `regions(kind='cell')`；写入 `datasets/dataset_columns/dataset_rows/dataset_value_tracking`；anchor 只保存无答案的 survey summary。
+  - 案例绑定：按 `SurveyImportClassificationId` + `SurveyImportRespondentColumnIndex` 在分类成员内按解码后的 case 名称/标识符做 NFC 唯一匹配，排除 `SurveyImportCaseLocationId` 祖先案例；519 行匹配 519 个既有 case，不创建重复案例。
+  - 坐标规则：native `StartY` 直接是 1-based `RowId`（`row_index = RowId - 1`，按 RowId 映射表非连续安全）；`StartZ` 是物理列序号（`ColumnN` 的 N）；`StartX/LengthX` 是单元格内 code point 偏移，`OfX` 是单元格长度。区域引用按 cell-local 偏移存储，读取时文档偏移 = `region.start_x + ref.start_x`。
+  - 引用映射：6,312 个普通单元格引用 → generated response source + cell region，`ref_type='coding'`，保留 `start_y=row_index`、`start_z=column`、`of_x` 作为原生坐标 provenance；6 个整列引用（`StartY=-1`/`ReferenceTypeId=4`）以 `ref_type='rows'` 保留在 anchor（`start_y=NULL`, `start_z=列号`）；52 个 auto-code 引用存在 `LengthX = OfX + 4` 的尾部越界，按“整格覆盖”明确调整并计数 `dataset_span_adjusted`。Type 14 结果节点（11,147）继续跳过并在 `skipped_reference_reasons` 精确报告。
+- `src/qualix/importers/nvp_attributes.py`（类型化属性辅助）
+  - ExtendedItem `DataType` 映射（0=text, 1=integer, 2=number, 3=date, 4/5=text+诊断, 6=boolean）；仅当该属性所有实际赋值都可转换时采用 native 类型，否则保守回退 text 并记录 `attributes_special_value_fallback`（样本中的 "Unassigned"/"Not Applicable" 哨兵值）。
+  - 赋值保留原解码文本在 `value_text`，同时写入 `value_number/value_date/value_bool`；不自动把 observation 字典转成闭合 `attribute_options`（仅显式枚举域才建 options）。
 - `src/qualix/cli.py`
   - 新增 `qualix --project out.qlx import-nvivo sample.nvp [--merge] [--title] [--timeout]`。
   - `import-legacy` 自动识别 `.nvp/.nvp15/.nvpx` 并转交 native loader。
@@ -74,16 +86,18 @@
 - 文件大小：71,630,848 bytes；header `01 0f 00 00`；Project.Version `20.8.0.3`。
 - 原文件在加载后 SHA-256 = `a40f43902c8428f5055b5d89372257f2d05f4b61398589ed944d0bc18762d364`，mtime 未变。
 - 临时副本 attach → 读取耗时约 15-20s；数据库表 31 个 + 大量 view；`Item` 2543 行，`NodeReference` 17465 行，`Role` 15840 行，`EventLog` 4166 行，动态 Dataset 表 1 个（27 列）。
-- 导入到 qualix 后：title=`Top High School Alumnae Survey 01032020`，codes=104，cases=520，attributes=19，attribute_values=9861，coding_references=6318，sources=3（2 text + 1 dataset）＋3 memos，sets=8（3 dynamic + 5 static），links=32，queries=13，matrices=16；`self_check().ok=True`、审计链有效；搜索/代码本/案例/API（`/api/v1/project`、`/api/v1/codes`、`/api/v1/cases`、`/api/v1/codebook/tree`、`/api/v1/matrices`、`/api/v1/reports/summary`）均正常响应。
-- 保留统计：`skipped_references` 会按原因报告；本 sample 中 17465 refs 有 6318 导入，其余主要是 `unmapped_target_type:14`（NVivo 矩阵/自动编码结果连接节点，不应当作普通 code/case 导入）。
+- 导入到 qualix 后：title=`Top High School Alumnae Survey 01032020`，codes=104，cases=520，attributes=19，attribute_values=9861，coding_references=6318，sources=3（2 text + 1 dataset anchor）＋519 个 generated response sources＋3 memos，sets=8（3 dynamic + 5 static），links=32，queries=13，matrices=16；`self_check().ok=True`、v5 一致性通过、审计链有效；搜索/代码本/案例/API（`/api/v1/project`、`/api/v1/codes`、`/api/v1/cases`、`/api/v1/codebook/tree`、`/api/v1/matrices`、`/api/v1/datasets/{anchor}`、`/api/v1/reports/summary`）均正常响应；单次 undo/redo 可完整撤销/恢复 datasets、regions 与 references。
+- 数据集验收门禁（与 Codex high 对齐并实测）：datasets=1，rows=519，columns=25（codable=6，classifying=19），response sources=519，cell regions=2,608（等于 6 个 codable 列非空单元格数），dataset_rows.case_id 匹配=519/519（0 未匹配、0 重复标识符），18 个 classifying 列按名称直接匹配属性（第 19 个属性由 codable 列派生，`Respondent ID` 为标识列，均在 diagnostics 报告），cell refs=6,312 + whole-column refs=6 = 6,318，跳过 11,147 全部为 `unmapped_target_type:14`（450 个不同结果节点），`dataset_span_adjusted=52`。
+- 消费侧验收：`coding.coded_text` 对 cell 引用返回精确单元格文本（前 2,000 条检查 0 差异），`coverage_for_source`/`coverage_for_code` 将 cell 引用投影到响应源文本并正确合并，`queries.sources_for_scope(dataset_anchor)` 展开为 519 个响应源（不把 summary 当证据），`case code --row --col` 将 anchor 坐标解析到对应响应源/区域并通过 attachment 校验。
+- 保留统计：本 sample 中 17465 refs 有 6318 导入，其余 11,147 主要为 `unmapped_target_type:14`（NVivo 矩阵/自动编码结果连接节点，不应当作普通 code/case 导入）。
 
 ## 5. 已知差距 / “完美支持”下一步路线
 
 P0（影响真实项目可用性）：
-1. **数据集（survey）完整加载**：目前 dataset source 的 `plain_text` 为空；bridge 只导出动态表前 50 行，`legacy_project` 未写入 qualix `datasets/dataset_columns/dataset_rows`，dataset-row refs（StartY/StartZ/StartX）未映射到 region/cell。需要：bridge 导出完整行/列 + `Source.MetaData` 列定义 → 生成 qualix dataset 表、单元格 regions、把 NodeReference 映射到 dataset cell region，保留原始行↔case 绑定。
+1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）。剩余：行级原始值快照表（`dataset_row_payloads`，含 journal/privacy 集成）、显式 select 域 options 策略、QDPX 对 cell 引用的投影、数据集导航 UI。
 2. **Mac `.nvpx`**：SQL Anywhere 读取。当前已提供默认关闭的适配器骨架（见第 8 节）；真实 Mac 项目上仍需完成运行时、凭据、连接隔离、抽取超时与保真度验证，未验证前建议导出 QDPX/QDC 或在 Windows 转换。
 3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Object` 原始媒体字节按需提取（PDF/音视频/图片），避免仅 plain text。
-4. **类型化属性**：`ExtendedItem.Properties`、`Source.MetaData` 中有 Decimal/Integer/Date/Boolean 等类型，当前 importer 主要按值推断 text/number；需映射到 qualix `DataType`/`attribute_options`/`value_*`。
+4. **类型化属性**：已实现基础映射（ExtendedItem DataType → text/integer/number/date/boolean，`value_number/value_date/value_bool`），并对包含 native 哨兵值（Unassigned/Not Applicable）的属性保守回退 text；剩余：显式 options 域、更多版本 DataType 样本验证、QDPX/报表对 typed value 的完整覆盖。
 5. **Queries / Matrices / Sets 可执行化**：目前存 raw XML（`legacy_options_xml`/`legacy_criteria_xml`），13 queries/16 matrices 不可在 qualix 运行/导出；需要解析 NVivo query/matrix options 或至少明确 loss，不谎报支持。
 6. **Type14 等未映射节点**：报告 loss 原因（已加 `skipped_references`），评估是否应作为结果/矩阵节点保留或安全丢弃。
 

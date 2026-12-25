@@ -24,20 +24,21 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
   - Runtime discovery (`dbeng16`/`dbsrv16`, `dbcapi`, optional `sqlanydb`), default-disabled gate (`QUALIX_ENABLE_NVPX=1`), explicit credentials (`QUALIX_SQLANY_CONNECT`), temp-copy read-only lifecycle, `Deleted=0` filtering, shared bridge payload.
   - **Not yet validated** on macOS with SQL Anywhere runtime + real populated `.nvpx` sample; empty NVivo 10/11 Mac samples only exercise detection/gating.
 - **Windows `.nvp` fidelity beyond core entities**
-  - Core import verified on one R14.23.0 sample; dataset table/cell references, typed attributes, original media blobs, and query/matrix executability are partial. `.nvp15` and other NVivo versions still need verification.
-- **Matrix parity edge case**
-  - In the local parity fixture, matrix `Views on fishing decline by fishing involvement` matches **30 of 32 cells exactly**; row 5 (`Due to regulations`) columns 0 and 2 differ by +1. The cause is still to be identified (possibly connection-node/role semantics); the parity test documents the discrepancy rather than hiding it.
+  - Survey datasets are materialized end to end (519 rows, 2,608 cell regions, 519 case bindings, 6,312 cell refs + 6 whole-column refs on the verified R14.23.0 sample) with per-response sources, dataset-scoped queries and `case code --row --col` resolution. Still partial: a row-scoped original-value payload table, explicit select-domain options, QDPX dataset-cell projection, dataset navigation UI, media blobs, and query/matrix executability. `.nvp15` and other NVivo versions still need verification.
+- **Matrix parity (resolved)**
+  - The parity matrix discrepancy is historical: one `Due to regulations` coding was created after the saved matrix was generated, so the saved result matches 32/32 cells historically while live counting legitimately differs by +1 on two cells. `docs/PARITY.md` records the finding; live query semantics stay unchanged.
 - **macOS desktop build**
   - Tauri/PyInstaller build path exists; `.app`/`.dmg`, `.icns` packaging, code-signing/notarization, and Apple Silicon/Intel validation still required on a macOS runner.
 
 ## 🚧 In progress / next priorities
 
 1. **Native NVivo fidelity**
-   - Complete survey dataset extraction (`Dataset_*` full rows, dataset columns, row/cell regions and `StartY/StartZ/StartX` reference mapping), including explicit case↔dataset row binding.
-   - Typed attributes/options from `ExtendedItem`/`Source.MetaData` (Integer/Decimal/Date/Boolean/select).
+   - Add the row-scoped original-value payload table (dataset_row_payloads) with journal/privacy integration.
+   - Explicit select-domain options policy and dataset viewer/navigation UI for per-response sources.
+   - QDPX dataset-cell projection so exported archives keep cell-bound references (currently loss-reported).
    - Preserve original PDF/image/audio/video bytes in `source_blobs`; event log/users/groups migration; password-protected projects.
    - Executable mapping for imported queries, matrices, dynamic sets, or explicit loss reporting.
-   - Decide how to represent or safely discard unmapped Type 14 matrix/result connection nodes, and validate the encoder/offset handling against more samples.
+   - Validate the encoder/offset handling and Type 14 skip policy against more samples (`.nvp15`, older projects).
 2. **macOS `.nvpx` Gate C/D/E**
    - Gate C: SQL Anywhere runtime schema probe on macOS (empty NVivo 10/11 Mac samples; verify connection isolation, no network, extraction timeouts and no orphan processes).
    - Gate D: real populated Mac project fidelity (codes/cases/attributes/coding/multilingual offsets/annotations/search/undo).

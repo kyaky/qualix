@@ -22,6 +22,10 @@ from typing import Any
 from ..constants import AICoder, ItemType, QueryType
 from ..db import Project, new_id, utcnow
 from ..namecodec import decode_text
+from .nvp_attributes import (native_attribute_type, parse_properties_xml,
+                             typed_value_fields)
+from .nvp_datasets import (complete_entries, dataset_source_id,
+                           materialize_dataset, prepare_dataset)
 
 # Legacy object type id -> (qualix item type, subtype)
 TYPE_MAP: dict[int, tuple[str, str | None]] = {
@@ -125,6 +129,13 @@ _SNAPSHOT_KEYS: list[tuple[str, tuple[str, ...]]] = [
     ("queries", ("item_id",)),
     ("matrices", ("item_id",)),
     ("framework_matrices", ("item_id",)),
+    ("datasets", ("source_id",)),
+    ("dataset_columns", ("id",)),
+    ("dataset_rows", ("dataset_id", "row_index")),
+    ("dataset_value_tracking", ("dataset_id",)),
+    ("dataset_inferred_options", ("attribute_id", "label")),
+    ("dataset_row_attributes", ("dataset_id", "row_index", "attribute_id",
+                                "value_id")),
 ]
 
 
@@ -249,6 +260,16 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         "set_members": 0, "queries": 0, "matrices": 0, "skipped_items": 0,
         "hierarchy_mismatches": 0, "unmapped_roles": {},
         "skipped_references": 0, "skipped_reference_reasons": {},
+        "datasets_created": 0, "dataset_rows": 0, "dataset_columns": 0,
+        "dataset_codable_columns": 0, "dataset_classifying_columns": 0,
+        "dataset_response_sources": 0, "dataset_cell_regions": 0,
+        "dataset_cases_matched": 0, "dataset_cases_unmatched_rows": 0,
+        "dataset_duplicate_identifiers": 0,
+        "dataset_direct_attribute_matches": 0,
+        "dataset_cell_references": 0, "dataset_whole_column_references": 0,
+        "dataset_span_adjusted": 0,
+        "attributes_typed": 0, "attributes_fallback_typed": 0,
+        "dataset_diagnostics": [],
     }
 
     # ---- project metadata -------------------------------------------------
@@ -295,6 +316,11 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
     # ---- items ------------------------------------------------------------
     raw_items = payload.get("items") or []
     by_id: dict[str, dict[str, Any]] = {_guid(i["Id"]): i for i in raw_items}
+    extended_props: dict[str, dict[str, str]] = {}
+    for ext in payload.get("extended_items") or []:
+        eid = _guid(ext.get("Item_Id"))
+        if eid:
+            extended_props[eid] = parse_properties_xml(ext.get("Properties"))
     mapped: dict[str, tuple[str, str | None]] = {}
     value_items: dict[str, str] = {}       # attribute-value item id -> decoded value
     for nid, it in by_id.items():
@@ -482,6 +508,114 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         elif itype == ItemType.CLASSIFICATION:
             report["classifications"] += 1
 
+    # ---- classifications, typed attributes & values ------------------------
+    # (run before dataset materialization so dataset_columns can reference
+    #  attribute ids, and before coding references so case values resolve)
+    attr_order: dict[str, int] = {}
+    for a, b, tag in relation_roles.get(13, []):
+        if a in mapped and isinstance(tag, (int, float)) and a not in attr_order:
+            attr_order[a] = int(tag)
+    for nid, (itype, subtype) in mapped.items():
+        if itype != ItemType.ATTRIBUTE:
+            continue
+        cls_id = attr_class.get(nid)
+        if cls_id not in mapped or mapped[cls_id][0] != ItemType.CLASSIFICATION:
+            continue
+        vals = {v for (attr, v, _t) in item_value_assign if attr}
+        owned_values = [val for vid, val in value_items.items()
+                        if attr_owner_value.get(vid) == nid]
+        native_type, _diag = native_attribute_type(extended_props.get(nid, {}))
+        assigned_values = [value_items.get(v, "") for (attr, v, _t)
+                           in item_value_assign if attr == nid]
+        typed_ok = bool(native_type) and bool(assigned_values) and all(
+            bool(typed_value_fields(native_type, v))
+            for v in assigned_values if str(v).strip())
+        if typed_ok:
+            dtype = native_type
+            report["attributes_typed"] += 1
+        else:
+            if native_type:
+                report["attributes_special_value_fallback"] = report.get(
+                    "attributes_special_value_fallback", 0) + 1
+            dtype = "text"
+            if owned_values and all(_is_number(v) for v in owned_values if v.strip()):
+                dtype = "number"
+            report["attributes_fallback_typed"] += 1
+        it = by_id[nid]
+        ordinal = attr_order.get(nid)
+        if ordinal is None:
+            ordinal = len(owned_values)
+        project.execute(
+            """INSERT OR REPLACE INTO attributes
+               (id, classification_id, name, data_type, ordinal, description,
+                created_at, modified_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (nid, cls_id, _dec(it.get("Name"))[:256] or "Attribute", dtype,
+             ordinal, _dec(it.get("Description"))[:512],
+             _ts(it.get("CreatedDate")), _ts(it.get("ModifiedDate"))),
+        )
+        report["attributes"] += 1
+
+    for item_id, value_id, tag in item_value_assign:
+        attr_id = attr_owner_value.get(value_id)
+        if attr_id is None or item_id not in mapped:
+            continue
+        if not project.query_one("SELECT 1 FROM attributes WHERE id = ?", (attr_id,)):
+            continue
+        if not project.query_one("SELECT 1 FROM items WHERE id = ?", (item_id,)):
+            continue
+        val = value_items.get(value_id, "")
+        dtype = project.scalar("SELECT data_type FROM attributes WHERE id = ?", (attr_id,))
+        typed = typed_value_fields(dtype or "text", val)
+        num = typed.get("value_number")
+        if num is None and dtype == "number" and _is_number(val):
+            num = float(val)
+        project.execute(
+            """INSERT INTO attribute_values
+               (id, attribute_id, item_id, value_text, value_number, value_date,
+                value_bool, value_item_id, ordinal, created_at, modified_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (new_id(), attr_id, item_id, val, num, typed.get("value_date"),
+             typed.get("value_bool"), None,
+             int(tag) if isinstance(tag, (int, float)) else 0, utcnow(), utcnow()),
+        )
+        report["attribute_values"] += 1
+
+    for item_id, cls_id in class_members:
+        if item_id in mapped and mapped[cls_id][0] == ItemType.CLASSIFICATION:
+            project.execute(
+                """INSERT OR IGNORE INTO classifications_members
+                   (classification_id, item_id, created_at) VALUES (?,?,?)""",
+                (cls_id, item_id, utcnow()),
+            )
+
+    # ---- native datasets (complete bridge payloads only) -------------------
+    # Preview-only exports (sample_rows without a complete-data contract) keep
+    # the historical import path unchanged.
+    native_ds_contexts: dict[str, dict[str, Any]] = {}
+    for entry in complete_entries(payload, mapped):
+        anchor_id = dataset_source_id(entry)
+        srow = source_rows.get(anchor_id)
+        if srow is None:
+            continue
+        anchor_name = _dec(by_id[anchor_id].get("Name")) or "Dataset"
+        try:
+            ctx = prepare_dataset(
+                entry, anchor_id=anchor_id, anchor_name=anchor_name,
+                anchor_props=extended_props.get(anchor_id, {}),
+                meta_xml=srow.get("MetaData"), mapped=mapped, by_id=by_id,
+                class_members=class_members, item_value_assign=item_value_assign,
+                attr_class=attr_class)
+        except ValueError as exc:
+            report["skipped_datasets"] = report.get("skipped_datasets", 0) + 1
+            report.setdefault("dataset_diagnostics", []).append(
+                {"code": "dataset_prepare_failed", "dataset": anchor_id,
+                 "message": str(exc)})
+            continue
+        materialize_dataset(project, ctx, anchor_parent_id=parents.get(anchor_id),
+                            report=report)
+        native_ds_contexts[anchor_id] = ctx
+
     # ---- regions ----------------------------------------------------------
     region_ids: set[str] = set()
     region_sources: dict[str, str] = {}
@@ -532,7 +666,86 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         if rid is not None and (
                 rid not in region_ids or region_sources.get(rid) != sid):
             rid = None
-        rt = REF_TYPE_MAP.get(int(ref.get("ReferenceTypeId") or 0), "coding")
+        ref_type_id = int(ref.get("ReferenceTypeId") or 0)
+        rt = REF_TYPE_MAP.get(ref_type_id, "coding")
+        sy_raw = ref.get("StartY")
+        sz_raw = ref.get("StartZ")
+        sy = int(sy_raw) if sy_raw not in (None, "") else None
+        sz = int(sz_raw) if sz_raw not in (None, "") else None
+        dsctx = native_ds_contexts.get(sid)
+        if dsctx is not None:
+            ts_created = _ts(ref.get("CreatedDate"))
+            ts_modified = _ts(ref.get("ModifiedDate"))
+            cb = user_ref(ref.get("CreatedBy"))
+            mb = user_ref(ref.get("ModifiedBy"))
+            if ref_type_id == 4 or sy == -1:
+                # Structural whole-column reference: keep on the dataset anchor.
+                if sz not in dsctx["columns_by_ordinal"]:
+                    reason = "dataset_whole_column_unknown_column"
+                    report["skipped_references"] += 1
+                    ref_reasons[reason] = ref_reasons.get(reason, 0) + 1
+                    continue
+                project.execute(
+                    """INSERT OR IGNORE INTO coding_references
+                       (id, code_id, source_id, region_id, ref_type, start_x, length_x,
+                        start_y, length_y, start_z, cluster_id, of_x,
+                        created_at, modified_at, created_by, modified_by)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (_guid(ref.get("Id")), nid, sid, None, "rows", 0, 0,
+                     None, None, sz, ref.get("ClusterId"), None,
+                     ts_created, ts_modified, cb, mb),
+                )
+                report["coding_references"] += 1
+                report["dataset_whole_column_references"] += 1
+                continue
+            row_index = dsctx["row_by_native_id"].get(sy) if sy is not None else None
+            col = dsctx["columns_by_ordinal"].get(sz) if sz is not None else None
+            cell = None
+            if row_index is None:
+                reason = "dataset_missing_row"
+            elif col is None:
+                reason = "dataset_unknown_column"
+            elif col["role"] != "codable":
+                reason = "dataset_non_codable_column"
+            else:
+                cell = dsctx["cells"].get((row_index, col["ordinal"]))
+                if cell is None:
+                    reason = "dataset_empty_cell"
+            if reason is None and cell is not None:
+                sx = int(ref.get("StartX") or 0)
+                lx = int(ref.get("LengthX") or 0)
+                ofx_raw = ref.get("OfX")
+                ofx = int(ofx_raw) if ofx_raw not in (None, "") else len(cell["text"])
+                cell_len = len(cell["text"])
+                if sx == 0 and ofx == cell_len and cell_len < lx <= cell_len + 16:
+                    # Native auto-code references may carry a small trailing
+                    # overhang beyond the cell while OfX records the true cell
+                    # length; the span unambiguously covers the whole cell.
+                    report["dataset_span_adjusted"] += 1
+                    lx = cell_len
+                if sx < 0 or lx <= 0 or sx + lx > cell_len:
+                    reason = "dataset_span_out_of_bounds"
+                elif ofx != cell_len:
+                    reason = "dataset_ofx_mismatch"
+            if reason is not None or cell is None:
+                report["skipped_references"] += 1
+                ref_reasons[reason or "dataset_unresolved"] = \
+                    ref_reasons.get(reason or "dataset_unresolved", 0) + 1
+                continue
+            project.execute(
+                """INSERT OR IGNORE INTO coding_references
+                   (id, code_id, source_id, region_id, ref_type, start_x, length_x,
+                    start_y, length_y, start_z, cluster_id, of_x,
+                    created_at, modified_at, created_by, modified_by)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (_guid(ref.get("Id")), nid, cell["source_id"], cell["region_id"],
+                 "coding", int(ref.get("StartX") or 0),
+                 int(ref.get("LengthX") or 0), row_index, 0, col["ordinal"],
+                 ref.get("ClusterId"), ofx, ts_created, ts_modified, cb, mb),
+            )
+            report["coding_references"] += 1
+            report["dataset_cell_references"] += 1
+            continue
         project.execute(
             """INSERT OR IGNORE INTO coding_references
                (id, code_id, source_id, region_id, ref_type, start_x, length_x,
@@ -548,64 +761,6 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         )
         report["coding_references"] += 1
     report["skipped_reference_reasons"] = dict(sorted(ref_reasons.items()))
-
-    # ---- classifications & attributes ------------------------------------
-    # attributes: items already created; add attribute rows
-    for nid, (itype, subtype) in mapped.items():
-        if itype != ItemType.ATTRIBUTE:
-            continue
-        cls_id = attr_class.get(nid)
-        if cls_id not in mapped or mapped[cls_id][0] != ItemType.CLASSIFICATION:
-            continue
-        vals = {v for (attr, v, _t) in item_value_assign if attr}
-        # infer data type from the decoded values owned by this attribute
-        owned_values = [val for vid, val in value_items.items()
-                        if attr_owner_value.get(vid) == nid]
-        dtype = "text"
-        if owned_values and all(_is_number(v) for v in owned_values if v.strip()):
-            dtype = "number"
-        it = by_id[nid]
-        project.execute(
-            """INSERT OR REPLACE INTO attributes
-               (id, classification_id, name, data_type, ordinal, description,
-                created_at, modified_at)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (nid, cls_id, _dec(it.get("Name"))[:256] or "Attribute", dtype,
-             len(owned_values), _dec(it.get("Description"))[:512],
-             _ts(it.get("CreatedDate")), _ts(it.get("ModifiedDate"))),
-        )
-        report["attributes"] += 1
-
-    for item_id, value_id, tag in item_value_assign:
-        attr_id = attr_owner_value.get(value_id)
-        if attr_id is None or item_id not in mapped:
-            continue
-        if not project.query_one("SELECT 1 FROM attributes WHERE id = ?", (attr_id,)):
-            continue
-        if not project.query_one("SELECT 1 FROM items WHERE id = ?", (item_id,)):
-            continue
-        val = value_items.get(value_id, "")
-        dtype = project.scalar("SELECT data_type FROM attributes WHERE id = ?", (attr_id,))
-        num = None
-        if dtype == "number" and _is_number(val):
-            num = float(val)
-        project.execute(
-            """INSERT INTO attribute_values
-               (id, attribute_id, item_id, value_text, value_number, value_date,
-                value_bool, value_item_id, ordinal, created_at, modified_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (new_id(), attr_id, item_id, val, num, None, None, None,
-             int(tag) if isinstance(tag, (int, float)) else 0, utcnow(), utcnow()),
-        )
-        report["attribute_values"] += 1
-
-    for item_id, cls_id in class_members:
-        if item_id in mapped and mapped[cls_id][0] == ItemType.CLASSIFICATION:
-            project.execute(
-                """INSERT OR IGNORE INTO classifications_members
-                   (classification_id, item_id, created_at) VALUES (?,?,?)""",
-                (cls_id, item_id, utcnow()),
-            )
 
     # ---- relationships & links -------------------------------------------
     rel_from: dict[str, str] = {}

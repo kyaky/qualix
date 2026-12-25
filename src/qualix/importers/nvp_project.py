@@ -67,6 +67,55 @@ function Fmt-Date($v) {
   if ($v -is [System.DateTimeOffset]) { return $v.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") }
   return $v
 }
+function Fmt-Cell($v) {
+  if ($v -is [DBNull]) { return $null }
+  $inv = [System.Globalization.CultureInfo]::InvariantCulture
+  if ($v -is [datetime]) { return $v.ToString("yyyy-MM-ddTHH:mm:ss.fff", $inv) }
+  if ($v -is [System.DateTimeOffset]) { return $v.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fff", $inv) }
+  if ($v -is [decimal]) { return $v.ToString("G29", $inv) }
+  if ($v -is [double] -or $v -is [single]) { return $v.ToString("R", $inv) }
+  if ($v -is [bool]) { if ($v) { return "true" } else { return "false" } }
+  if ($v -is [guid]) { return $v.ToString() }
+  if ($v -is [byte[]]) { return $null }
+  return [string]$v
+}
+function Dataset-Columns([string]$table) {
+  $safe = $table.Replace("'", "''")
+  $rows = QRows "SELECT COLUMN_NAME, DATA_TYPE, NUMERIC_PRECISION, NUMERIC_SCALE, CHARACTER_MAXIMUM_LENGTH FROM [$DbName].INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = N'$safe' ORDER BY ORDINAL_POSITION"
+  $cols = @()
+  foreach ($row in $rows) {
+    if ($row.DATA_TYPE -in @('varbinary','image','timestamp','rowversion','xml','sql_variant')) { continue }
+    $cols += [ordered]@{
+      name = [string]$row.COLUMN_NAME; data_type = [string]$row.DATA_TYPE;
+      precision = $(if ($null -ne $row.NUMERIC_PRECISION) { [int]$row.NUMERIC_PRECISION } else { $null });
+      scale = $(if ($null -ne $row.NUMERIC_SCALE) { [int]$row.NUMERIC_SCALE } else { $null });
+      max_length = $(if ($null -ne $row.CHARACTER_MAXIMUM_LENGTH) { [int]$row.CHARACTER_MAXIMUM_LENGTH } else { $null })
+    }
+  }
+  return ,$cols
+}
+function Read-DatasetRows([string]$table, $colInfo) {
+  $names = $colInfo | ForEach-Object { $_['name'] }
+  $sel = ($names | ForEach-Object { "[" + $_.Replace("]", "]]") + "]" }) -join ", "
+  $order = "ORDER BY [RowId]"
+  if (-not ($names -contains "RowId")) { $order = "" }
+  $cmd = $conn.CreateCommand(); $cmd.CommandTimeout = 600
+  $cmd.CommandText = "SELECT $sel FROM [$DbName].dbo.[$table] $order"
+  $r = $cmd.ExecuteReader(); $rows = New-Object System.Collections.ArrayList
+  while ($r.Read()) {
+    $o = [ordered]@{}
+    for ($i=0; $i -lt $r.FieldCount; $i++) {
+      $nm = $r.GetName($i)
+      $v = $r.GetValue($i)
+      if ($nm -eq "RowId" -and $v -isnot [DBNull]) { $o[$nm] = [int]$v }
+      elseif ($nm -eq "ModifiedDate" -and $v -isnot [DBNull]) { $o[$nm] = (Fmt-Date $v) }
+      else { $o[$nm] = (Fmt-Cell $v) }
+    }
+    [void]$rows.Add($o)
+  }
+  $r.Close()
+  return ,$rows
+}
 function QRows([string]$sql) {
   $cmd = $conn.CreateCommand(); $cmd.CommandTimeout = 600; $cmd.CommandText = $sql
   $r = $cmd.ExecuteReader(); $rows = New-Object System.Collections.ArrayList
@@ -120,16 +169,33 @@ try {
   foreach ($pair in $pairs) {
     $out[$pair[0]] = Read-Table $pair[1]
   }
-  # Dynamic survey dataset tables (Dataset_<guid>)
+  # Dynamic survey dataset tables (Dataset_<guid>): complete ordered export.
+  $maxRows = 100000
+  if ($env:QUALIX_NVP_MAX_DATASET_ROWS) { $maxRows = [int]$env:QUALIX_NVP_MAX_DATASET_ROWS }
   $dsTables = QRows "SELECT TABLE_NAME FROM [$DbName].INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME LIKE 'Dataset[_]%' ORDER BY TABLE_NAME"
   $datasets = New-Object System.Collections.ArrayList
   foreach ($dt in $dsTables) {
-    $tname = $dt.TABLE_NAME
-    $cols = Table-Columns $tname
-    if (-not $cols -or $cols.Count -eq 0) { continue }
-    $sel = ($cols | ForEach-Object { "[" + $_.Replace("]", "]]") + "]" }) -join ", "
-    $rows = QRows "SELECT TOP 50 $sel FROM [$DbName].dbo.[$tname]"
-    [void]$datasets.Add([ordered]@{ name = $tname; columns = $cols; sample_rows = $rows })
+    $tname = [string]$dt.TABLE_NAME
+    if ($tname -notmatch '^Dataset_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') { continue }
+    $colInfo = Dataset-Columns $tname
+    if (-not $colInfo -or $colInfo.Count -eq 0) { continue }
+    $colNames = @($colInfo | ForEach-Object { $_['name'] })
+    $countRows = QRows "SELECT COUNT_BIG(*) AS n FROM [$DbName].dbo.[$tname]"
+    $rowCount = [int]$countRows[0].n
+    if ($rowCount -gt $maxRows) {
+      throw "dataset table $tname has $rowCount rows, exceeding the configured limit $maxRows (set QUALIX_NVP_MAX_DATASET_ROWS to raise it)"
+    }
+    $rows = Read-DatasetRows $tname $colInfo
+    if ($rows.Count -ne $rowCount) {
+      throw "dataset table $tname row count mismatch: expected $rowCount, read $($rows.Count)"
+    }
+    $sample = @($rows | Select-Object -First 50)
+    $dsSourceId = $tname.Substring(8).ToLowerInvariant()
+    [void]$datasets.Add([ordered]@{
+      name = $tname; source_id = $dsSourceId; row_count = $rowCount;
+      complete = $true; columns = $colNames; column_info = $colInfo;
+      rows = $rows; sample_rows = $sample
+    })
   }
   $out.datasets = $datasets
   $json = $out | ConvertTo-Json -Depth 6 -Compress

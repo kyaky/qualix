@@ -3,7 +3,7 @@
 The event log is the audit source of truth: one row per mutation, strictly
 sequential, hash-chained to the previous row.  Database triggers refuse
 UPDATE/DELETE on it.  A separate mutable ``command_journal`` holds the
-forward/inverse data needed for undo/redo; undo/redo never rewrites history —
+forward/inverse data needed for undo/redo; undo/redo never rewrites history -
 they only append new ``undo`` / ``redo`` events.
 """
 
@@ -34,6 +34,7 @@ _ALLOWED_TABLES = {
     "framework_summaries", "framework_summary_links",
     "datasets", "dataset_columns", "dataset_rows",
     "dataset_inferred_options", "dataset_row_attributes",
+    "dataset_value_tracking",
 }
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -719,6 +720,7 @@ _ROW_KEYS: dict[str, tuple[str, ...]] = {
     "dataset_rows": ("dataset_id", "row_index"),
     "dataset_inferred_options": ("attribute_id", "label"),
     "dataset_row_attributes": ("dataset_id", "row_index", "attribute_id", "value_id"),
+    "dataset_value_tracking": ("dataset_id",),
     "framework_summary_links": ("id",),
 }
 

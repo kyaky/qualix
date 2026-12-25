@@ -12,6 +12,13 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   support section), bundled locally as `docs/assets/buy-me-a-coffee.png`.
 - Screenshot gallery in the README (`docs/screenshots/`).
 - User manual under `docs/manual/` (with optional MkDocs configuration).
+- Native `.nvp` survey dataset fidelity: complete ordered dataset extraction,
+  per-response sources with cell regions, 519 case bindings, cell-bound
+  references (6,312) plus structural whole-column references (6), typed
+  attribute mapping with conservative sentinel fallback, dataset-scoped
+  queries, cell-aware coverage and `case code --row --col` resolution.
+- Matrix parity discrepancy documented as historical drift (32/32 with
+  references present at matrix creation time).
 
 ## [0.1.0] - 2026-12-25
 

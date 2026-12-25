@@ -94,11 +94,17 @@ python -m qualix.cli --project existing.qlx --json import-nvivo study.nvp --merg
 python -m qualix.cli --project legacy.qlx import-legacy export.json
 ```
 
-Known fidelity limits (reported in the import result): survey dataset
-rows/cell references partial, typed attributes simplified, queries/matrices
+Survey datasets materialize end to end: every dataset row becomes a generated
+response source with cell regions, rows bind to existing cases by respondent
+identifier, and cell references/whole-column references are imported with
+dataset coordinates. Typed attributes map from native metadata and fall back
+to text when native sentinel values are present.
+
+Known fidelity limits (reported in the import result): queries/matrices
 imported as metadata/raw XML (not executable), original media blobs not
-extracted. See [Native formats](formats-and-compatibility.md) for the full
-picture.
+extracted, and the row-scoped original-value snapshot plus explicit select
+options are not yet stored. See [Native formats](formats-and-compatibility.md)
+for the full picture.
 
 ## Reports & export pack
 

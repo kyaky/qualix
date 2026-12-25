@@ -1041,6 +1041,25 @@ def code_summary(project: Project) -> list[dict[str, Any]]:
         })
     return out
 
+def _cell_region_span(project: Project, ref: dict[str, Any]) -> tuple[str, int, int] | None:
+    """Project a region-bound ``cell`` reference onto its readable source text.
+
+    Returns ``(source_id, doc_start, doc_end)`` or None when the reference is
+    not a character cell span or does not fit inside its region's source.
+    """
+    if (ref.get("ref_type") or "coding") != "coding" or not ref.get("region_id"):
+        return None
+    region = sources_svc.get_region(project, ref["region_id"])
+    if region is None or (region.get("kind") or "") != "cell":
+        return None
+    text = sources_svc.get_text(project, region["source_id"])
+    start = int(region.get("start_x") or 0) + int(ref.get("start_x") or 0)
+    end = start + int(ref.get("length_x") or 0)
+    if int(ref.get("length_x") or 0) <= 0 or end > len(text):
+        return None
+    return region["source_id"], start, end
+
+
 def coverage_for_source_refs(project: Project, source_id: str,
                              refs: list[dict[str, Any]]) -> dict[str, Any]:
     """Character coverage for a source restricted to supplied reference rows."""
@@ -1048,17 +1067,20 @@ def coverage_for_source_refs(project: Project, source_id: str,
     text_len = len(text)
     valid = []
     for r in refs:
-        if (r.get("source_id", source_id) != source_id
-                or r.get("region_id")
-                or (r.get("ref_type") or "coding") != "coding"
-                or int(r.get("start_y") or 0) != 0
-                or int(r.get("length_y") or 0) != 0
-                or int(r.get("start_z") or 0) != 0):
+        if r.get("source_id", source_id) == source_id \
+                and not r.get("region_id") \
+                and (r.get("ref_type") or "coding") == "coding" \
+                and int(r.get("start_y") or 0) == 0 \
+                and int(r.get("length_y") or 0) == 0 \
+                and int(r.get("start_z") or 0) == 0:
+            start = int(r.get("start_x") or 0)
+            length = int(r.get("length_x") or 0)
+            if 0 <= start < text_len and length > 0 and start + length <= text_len:
+                valid.append((start, start + length))
             continue
-        start = int(r.get("start_x") or 0)
-        length = int(r.get("length_x") or 0)
-        if 0 <= start < text_len and length > 0 and start + length <= text_len:
-            valid.append((start, start + length))
+        projected = _cell_region_span(project, r)
+        if projected and projected[0] == source_id:
+            valid.append((projected[1], projected[2]))
     merged = merge_spans(valid)
     covered = sum(e - s for s, e in merged)
     return {
@@ -1074,8 +1096,9 @@ def coverage_for_source(project: Project, source_id: str) -> dict[str, Any]:
     """How much of a source is coded (merged spans, as a fraction of characters)."""
     text = sources_svc.get_text(project, source_id)
     rows = project.query(
-        "SELECT start_x, length_x FROM coding_references "
-        "WHERE source_id = ? AND region_id IS NULL AND ref_type = 'coding' "
+        "SELECT start_x, length_x, region_id, ref_type FROM coding_references "
+        "WHERE source_id = ? AND ref_type = 'coding' "
+        "AND region_id IS NULL "
         "AND COALESCE(start_y, 0) = 0 AND COALESCE(length_y, 0) = 0 "
         "AND COALESCE(start_z, 0) = 0",
         (source_id,),
@@ -1084,6 +1107,18 @@ def coverage_for_source(project: Project, source_id: str) -> dict[str, Any]:
     spans = [(r["start_x"], r["start_x"] + r["length_x"]) for r in rows
              if 0 <= r["start_x"] < total and r["length_x"] > 0
              and r["start_x"] + r["length_x"] <= total]
+    cell_refs = project.query(
+        "SELECT r.start_x, r.length_x, reg.start_x AS region_start "
+        "FROM coding_references r JOIN regions reg ON reg.id = r.region_id "
+        "WHERE r.source_id = ? AND r.ref_type = 'coding' "
+        "AND reg.kind = 'cell'",
+        (source_id,),
+    )
+    for r in cell_refs:
+        start = int(r["region_start"] or 0) + int(r["start_x"] or 0)
+        end = start + int(r["length_x"] or 0)
+        if 0 <= start < total and end <= total and end > start:
+            spans.append((start, end))
     merged = merge_spans(spans)
     covered = sum(e - s for s, e in merged)
     return {
@@ -1107,14 +1142,21 @@ def coverage_for_code_refs(project: Project, code_id: str,
     rows = [
         r for r in refs
         if r.get("code_id", code_id) in allowed
-        and not r.get("region_id")
         and (r.get("ref_type") or "coding") == "coding"
-        and int(r.get("start_y") or 0) == 0
-        and int(r.get("length_y") or 0) == 0
-        and int(r.get("start_z") or 0) == 0
+        and (r.get("region_id") is not None
+             or (int(r.get("start_y") or 0) == 0
+                 and int(r.get("length_y") or 0) == 0
+                 and int(r.get("start_z") or 0) == 0))
     ]
     by_source: dict[str, list[tuple[int, int]]] = {}
     for r in rows:
+        if r.get("region_id"):
+            projected = _cell_region_span(project, r)
+            if projected is None:
+                continue
+            by_source.setdefault(projected[0], []).append(
+                (projected[1], projected[2]))
+            continue
         by_source.setdefault(r["source_id"], []).append(
             (int(r["start_x"]), int(r["length_x"])))
     covered = total = 0
@@ -1158,14 +1200,22 @@ def coverage_for_code(project: Project, code_id: str, *,
                if (items_svc.get(project, i) or {}).get("type") == ItemType.CODE]
     ph = ",".join("?" for _ in ids)
     rows = project.query(
-        "SELECT source_id, start_x, length_x FROM coding_references "
-        f"WHERE code_id IN ({ph}) AND ref_type = 'coding' AND region_id IS NULL "
-        "AND COALESCE(start_y, 0) = 0 AND COALESCE(length_y, 0) = 0 "
-        "AND COALESCE(start_z, 0) = 0",
+        "SELECT r.source_id, r.start_x, r.length_x, reg.start_x AS region_start, "
+        "reg.kind AS region_kind FROM coding_references r "
+        "LEFT JOIN regions reg ON reg.id = r.region_id "
+        f"WHERE r.code_id IN ({ph}) AND r.ref_type = 'coding' "
+        "AND (r.region_id IS NOT NULL OR (COALESCE(r.start_y, 0) = 0 "
+        "AND COALESCE(r.length_y, 0) = 0 AND COALESCE(r.start_z, 0) = 0)) "
+        "AND (r.region_id IS NULL OR reg.kind = 'cell')",
         ids,
     )
     by_source: dict[str, list[tuple[int, int]]] = {}
     for r in rows:
+        if r["region_start"] is not None:
+            start = int(r["region_start"] or 0) + int(r["start_x"] or 0)
+            by_source.setdefault(r["source_id"], []).append(
+                (start, start + int(r["length_x"] or 0)))
+            continue
         by_source.setdefault(r["source_id"], []).append(
             (r["start_x"], r["start_x"] + r["length_x"])
         )

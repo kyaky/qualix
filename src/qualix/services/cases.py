@@ -723,6 +723,18 @@ def _dataset_bounds(project: Project, source_id: str) -> dict[str, Any]:
     return out
 
 
+def dataset_row_source(project: Project, dataset_source_id: str,
+                       row_index: int) -> str | None:
+    """Response source id for a per-response dataset row (None when absent)."""
+    if not project.scalar(
+            "SELECT 1 FROM datasets WHERE source_id = ?", (dataset_source_id,)):
+        return None
+    row = project.query_one(
+        "SELECT source_id FROM dataset_rows WHERE dataset_id = ? AND row_index = ?",
+        (dataset_source_id, int(row_index)))
+    return row["source_id"] if row and row["source_id"] else None
+
+
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
