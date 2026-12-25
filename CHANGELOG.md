@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to Qualix are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
+
+## [Unreleased]
+
+### Added
+
+- Buy Me a Coffee support button in the README (header badge row + a short
+  support section), bundled locally as `docs/assets/buy-me-a-coffee.png`.
+- Screenshot gallery in the README (`docs/screenshots/`).
+- User manual under `docs/manual/` (with optional MkDocs configuration).
+
+## [0.1.0] - 2026-12-25
+
+First public open-source release (AGPL-3.0-or-later).
+
+### Core
+
+- Single-file `.qlx` projects: SQLite WAL, schema v5 with transactional
+  migrations, backfill, online backup/restore, self-check and rescue export.
+- Hash-chained append-only `event_log`, command journal with undo/redo across
+  items, sources, coding, annotations, cases, links, sets, matrices, framework
+  matrices, reports, AI runs and imports.
+- Sources: TXT/Markdown/DOCX/PDF/HTML/RTF/ODT/CSV/TSV/XLSX import, encoding
+  detection, NFC normalisation, transcripts/regions, FTS5 full-text search.
+- Coding: hierarchical codebook, Unicode code-point spans, coverage, in-vivo
+  coding, keyboard/caret mode, coding stripes, split/merge/bulk-move tools.
+- Cases & classifications: typed attributes, ordered option lists,
+  classification sheets (CSV/XLSX), survey dataset import, row/cell coding,
+  crosstabs.
+- Analysis: coding queries + QQL, matrices, human-vs-AI comparison,
+  reliability (κ), framework matrices, co-occurrence graph/visualisations.
+- Reports & exports: saved reports, project summary, XLSX/DOCX/PDF/HTML/MD/
+  JSON/GraphML export packs.
+- Privacy & governance: consent registry, purpose-scoped AI consent,
+  withdrawal purge + tombstone + vacuum, PII masking, pseudonyms, privacy
+  revision fences.
+- AI (optional): offline deterministic provider, OpenAI-compatible local/remote
+  endpoints, source-verbatim grounded suggestions, autonomy policy, provider
+  preview with one-way consent tokens, prompt library + chat, AI-use statement.
+- Automation: CLI family, local HTTP API + OpenAPI docs, MCP server (read +
+  opt-in write tools).
+- Interchange: REFI-QDA QDPX export/import with XSD validation, Qualix
+  extension sidecar and v2 loss reports; QDC codebook import/export.
+- Native Windows `.nvp` import via temporary copy + SQL Server LocalDB bridge,
+  verified against one official NVivo R14.23.0 sample; experimental macOS
+  `.nvpx` adapter skeleton, disabled by default.
+- React + TypeScript workbench and Tauri 2 desktop shell; Windows installers
+  verified, macOS build path present but unvalidated.
+- Performance: codebook/coding indexes, bulk merge, virtualised codebook,
+  benchmark script (`scripts/bench_codebook.py`).
+- Test suite: 1,200+ tests (parity tests using the local-only commercial-sample
+  fixture skip when it is absent).

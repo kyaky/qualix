@@ -1,0 +1,58 @@
+# Optional documentation site configuration (GitHub-native Markdown is the
+# default; this only matters if you choose to publish with MkDocs Material).
+#
+#   pip install mkdocs-material
+#   mkdocs serve
+#   mkdocs gh-deploy        # publishes to the gh-pages branch / GitHub Pages
+site_name: Qualix User Manual
+site_description: Local-first qualitative data analysis workbench
+site_url: https://kyaky.github.io/qualix/
+repo_url: https://github.com/kyaky/qualix
+repo_name: kyaky/qualix
+edit_uri: edit/main/docs/
+
+docs_dir: docs
+exclude_docs: |
+  NVIVO-COMPATIBILITY.md
+  PARITY.md
+  ARCHITECTURE.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: manual/README.md
+  - Getting started: manual/getting-started.md
+  - Workbench tour: manual/workbench-tour.md
+  - Sources, import & export: manual/sources-import-export.md
+  - Coding & codebook: manual/coding-codebook.md
+  - Cases & classifications: manual/cases-classifications.md
+  - Analysis & reports: manual/analysis-queries-reports.md
+  - Privacy, AI & audit: manual/privacy-ai.md
+  - Automation: manual/automation-cli-api-mcp.md
+  - Formats & compatibility: manual/formats-and-compatibility.md
+  - FAQ: manual/faq.md

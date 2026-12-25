@@ -1,0 +1,136 @@
+# NVivo 原生项目格式兼容调研与实现记录
+
+日期：2026-12-25
+
+## English summary (TL;DR)
+
+- **Windows `.nvp`** is a Microsoft SQL Server MDF database. Qualix copies the file to a temp
+  directory, attaches the copy to SQL Server LocalDB through an embedded PowerShell bridge, and
+  imports a shared JSON payload into `.qlx`. It is **verified against one official NVivo R14.23.0
+  Windows sample** (6,318 of 17,465 `NodeReference` rows imported; the remaining rows are reported
+  as skipped, predominantly Type 14 matrix/result nodes). Dataset rows/cell references, typed
+  attributes, media blobs and executable queries/matrices remain incomplete. `.nvp15` uses the same
+  path but has not been separately verified.
+- **macOS `.nvpx`** is a SAP/Sybase SQL Anywhere 16 database, not SQL Server. Qualix ships an
+  **experimental, disabled-by-default** adapter skeleton (`src/qualix/importers/nvpx_macos.py`).
+  It requires `QUALIX_ENABLE_NVPX=1`, a locally installed SQL Anywhere runtime and explicit
+  credentials via `QUALIX_SQLANY_CONNECT`; it has **not** been validated with a real populated Mac
+  project. This is not yet production support.
+- **Recommended interchange** when native loading is unavailable or incomplete: export **QDPX**
+  for whole projects and **QDC** for codebooks.
+- The rest of this document (in Chinese) records format findings, verification counts, known gaps
+  and the macOS implementation gates. Internal working notes are not part of the public tree.
+
+## 1. 结论摘要
+
+- NVivo 项目不是 SQLite，也不是单一自定义二进制容器：
+  - **Windows `.nvp` / `.nvp15`**：Microsoft SQL Server 数据库文件（MDF 页格式）。NVivo 把项目 attach 到随 NVivo 安装的 SQL Server LocalDB 实例（NVivo 15/14：`QSRNVIVO20.6`，NVivo 11/12：`QSRNVIVO12`；通用实例可用 `MSSQLLocalDB`）。
+  - **macOS `.nvpx`**：SQL Anywhere 数据库文件，需要 SQL Anywhere 引擎/ODBC；Windows 上无法用 LocalDB 打开。
+  - NVivo 自带交换格式仍支持 **QDPX（QDA-XML）**、**QDC（codebook XML）**、Excel/CSV survey、以及部分报告/搜索导出。
+- 因此“完美兼容”分两层：
+  1. **可落地的原生加载**：Windows 上直接读取 `.nvp`（本仓库已实现并通过真实官方 sample 验证）。
+  2. **Mac `.nvpx` / 加密 / 老版本**：需要 SQL Anywhere 或 NVivo 自身转换；纯 stdlib 解析 SQL Anywhere 页格式不现实，建议通过明确错误 + QDPX/QDC/Windows 转换路径兼容。
+- 现有 bridge JSON 路径（`import-legacy`）保留；新增原生 `import-nvivo` 复用同一映射器，避免两套语义。
+
+## 2. 格式与访问技术
+
+- `.nvp` 文件头：`01 0F 00 00`（SQL Server 数据页头）；文件是单个 MDF 数据文件，日志在 attach 时由 SQL Server 重建。
+- `CREATE DATABASE ... ON (FILENAME = N'copy.nvp') FOR ATTACH_REBUILD_LOG` 可把**临时副本**挂到 LocalDB；`DROP DATABASE` 会删除临时副本，因此绝不能直接 attach 用户原文件。
+- 核心表（真实 NVivo 14/15 sample 验证，schema 与旧 NVivo 10/11 大体一致但有列差异）：
+  - `Item`：中央对象树（`TypeId`：0 folder, 2 text source, 3 memo, 4 external, 16 code node, 17 matrix, 19 relationship type, 20 attribute, 21 attribute value, 33/34/48 picture/PDF/dataset source, 50 dynamic set, 51/52 file/case classification, 62 case, 66 sentiment code, 14 matrix/result connection node 等）。
+  - `Source`：PlainText、原始 Object/二进制、MetaData/Properties/ImportProperties XML、LengthX/Y/Z；数据集源（TypeId 20）的列定义在 `Source.MetaData`，行数据在动态表 `Dataset_<source-guid>`。
+  - `NodeReference`：编码引用；StartX/LengthX 文本偏移，StartY/StartZ/OfX 为数据集行/列/字符位置，CompoundSourceRegion_Id 关联区域。
+  - `CompoundSourceRegion`：媒体/PDF/嵌入区域。
+  - `Role`：父子和属性关系（0 folder/container, 1 node parent, 2 top-level ordering, 6 attr↔value, 7 node↔value, 13 class↔attr, 14 node↔category, 15 node/aggregate 等）。
+  - `Annotation`、`Link`、`Query`、`Matrix`、`Category`、`SearchFolder`、`FrameworkMatrix`、`DatasetTracking`、`EventLog`、`ExtendedItem`、`UserProfile`、`UserGroup`、`Member`、`ItemAuthorisation`、`Lock`、`DeletedRecordTracking`。
+- 名称编码：Windows 数据库中的 Item.Name/Project.Title 等使用 key=887 的字符移位编码（仓库 `namecodec.py` 已有解码）；真实 sample 验证可还原为可读标题/名称。
+- 密码保护：项目 Properties 中 ReadPassword/WritePassword 非空；当前 loader 未支持密码解密（需继续研究或提示用户去除密码导出 QDPX）。
+- 权限/锁：项目是本地数据库文件，直接只读副本挂载避免写锁；并发运行时建议先复制（loader 已复制）。
+
+## 3. 本仓库已实现
+
+- `src/qualix/importers/nvp_project.py`（公共入口、检测、dispatch）
+  - `detect_nvp_format(path)`：读取最多 64 KiB 前缀，按 MDF / SQL Anywhere 签名与厂商字符串识别 `nvp-project` / `nvpx-project`，冲突或损坏 header 直接拒绝。
+  - `run_nvp_bridge(path)`：Windows `.nvp` 路径复制原文件到临时目录 → 内嵌 PowerShell (`System.Data.SqlClient`) attach LocalDB → 动态枚举表列（跳过二进制大字段）→ 输出与旧 bridge 兼容的 JSON → finally 强制 detach/drop 临时库并清理临时文件；自动尝试 `MSSQLLocalDB`、`QSRNVIVO20.6`、`QSRNVIVO12` 或环境变量 `QUALIX_NVIVO_SQL_INSTANCE`；`nvpx-project` 延迟分派到 `nvpx_macos.run_nvpx_bridge`。
+  - `import_nvp_project(project, path)`：校验原文件 SHA-256 在读取前后不变，调用 `legacy_project.import_legacy_export`，整次导入为单个可 Undo 的 `legacy.import` command group，并在报告中记录格式、版本、原文件 hash 与原生实体统计。
+  - `.nvpx` 默认禁用，由 `nvpx_macos.py`（见第 8 节）在显式开关 + SQL Anywhere 运行时 + 显式连接串下尝试；否则返回可操作错误（建议 QDPX/QDC 或转换）。
+- `src/qualix/cli.py`
+  - 新增 `qualix --project out.qlx import-nvivo sample.nvp [--merge] [--title] [--timeout]`。
+  - `import-legacy` 自动识别 `.nvp/.nvp15/.nvpx` 并转交 native loader。
+- `desktop/src-tauri/src/main.rs`
+  - Open Project 对话框支持 `.qlx` 和 `.nvp/.nvp15/.nvpx`。
+  - 选择 `.nvp` 时自动在源文件旁生成唯一 `.qlx`（不覆盖已有文件），调用 sidecar `import-nvivo` 转换后打开；命令行/`QUALIX_PROJECT` 指向 `.nvp` 同样生效。
+  - `.nvpx` 给出明确转换提示。
+- `src/qualix/importers/nvpx_macos.py`
+  - 默认关闭的 macOS `.nvpx` SQL Anywhere 适配器骨架：运行时发现、临时副本、只读引擎参数、显式凭据、`Deleted=0` 过滤、统一 payload；详见第 8 节。
+- `tests/test_nvivo_native.py`、`tests/test_nvpx_macos.py`
+  - 格式识别/错误处理单测；设置 `QUALIX_NVIVO_SAMPLE=<real .nvp>` 时运行真实文件集成测试（导入、title、计数、self_check、搜索、Undo 审计、原文件 hash/mtime 不变、CLI 非空项目 gate）；`.nvpx` 门禁用伪 DB-API/伪引擎测试覆盖。
+
+## 4. 真实 NVivo sample 验证结果
+
+使用官方可下载 sample：
+`https://download.qsrinternational.com/Document/NVivo14/SampleProjects/Top%20High%20School%20Alumnae%20Survey%20(NVivo%20R14.23.0).nvp`
+
+- 文件大小：71,630,848 bytes；header `01 0f 00 00`；Project.Version `20.8.0.3`。
+- 原文件在加载后 SHA-256 = `a40f43902c8428f5055b5d89372257f2d05f4b61398589ed944d0bc18762d364`，mtime 未变。
+- 临时副本 attach → 读取耗时约 15-20s；数据库表 31 个 + 大量 view；`Item` 2543 行，`NodeReference` 17465 行，`Role` 15840 行，`EventLog` 4166 行，动态 Dataset 表 1 个（27 列）。
+- 导入到 qualix 后：title=`Top High School Alumnae Survey 01032020`，codes=104，cases=520，attributes=19，attribute_values=9861，coding_references=6318，sources=3（2 text + 1 dataset）＋3 memos，sets=8（3 dynamic + 5 static），links=32，queries=13，matrices=16；`self_check().ok=True`、审计链有效；搜索/代码本/案例/API（`/api/v1/project`、`/api/v1/codes`、`/api/v1/cases`、`/api/v1/codebook/tree`、`/api/v1/matrices`、`/api/v1/reports/summary`）均正常响应。
+- 保留统计：`skipped_references` 会按原因报告；本 sample 中 17465 refs 有 6318 导入，其余主要是 `unmapped_target_type:14`（NVivo 矩阵/自动编码结果连接节点，不应当作普通 code/case 导入）。
+
+## 5. 已知差距 / “完美支持”下一步路线
+
+P0（影响真实项目可用性）：
+1. **数据集（survey）完整加载**：目前 dataset source 的 `plain_text` 为空；bridge 只导出动态表前 50 行，`legacy_project` 未写入 qualix `datasets/dataset_columns/dataset_rows`，dataset-row refs（StartY/StartZ/StartX）未映射到 region/cell。需要：bridge 导出完整行/列 + `Source.MetaData` 列定义 → 生成 qualix dataset 表、单元格 regions、把 NodeReference 映射到 dataset cell region，保留原始行↔case 绑定。
+2. **Mac `.nvpx`**：SQL Anywhere 读取。当前已提供默认关闭的适配器骨架（见第 8 节）；真实 Mac 项目上仍需完成运行时、凭据、连接隔离、抽取超时与保真度验证，未验证前建议导出 QDPX/QDC 或在 Windows 转换。
+3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Object` 原始媒体字节按需提取（PDF/音视频/图片），避免仅 plain text。
+4. **类型化属性**：`ExtendedItem.Properties`、`Source.MetaData` 中有 Decimal/Integer/Date/Boolean 等类型，当前 importer 主要按值推断 text/number；需映射到 qualix `DataType`/`attribute_options`/`value_*`。
+5. **Queries / Matrices / Sets 可执行化**：目前存 raw XML（`legacy_options_xml`/`legacy_criteria_xml`），13 queries/16 matrices 不可在 qualix 运行/导出；需要解析 NVivo query/matrix options 或至少明确 loss，不谎报支持。
+6. **Type14 等未映射节点**：报告 loss 原因（已加 `skipped_references`），评估是否应作为结果/矩阵节点保留或安全丢弃。
+
+P1（完整性/体验）：
+- NVivo 10/11 老版本列差异兼容（脚本已动态读取列，但部分表/role 语义可能不同；需要老版本样本）。
+- `.nvcx`/`.nvpx`/报告 `.nvr`/`.nvx`/QDC Sets 与文件夹语义；QDPX 外部真实 archive fixture 回归。
+- 用户/组/权限、EventLog 历史迁移与审计（当前只保留 users/links 等基础，event_log 未进 qualix 审计链）。
+- 大数据集流式桥接（当前 JSON 15MB+；100k refs 项目需分页/流式或临时 SQLite 中转）。
+- UI：原生导入进度/失败详情、预览/选择要导入的实体（类似 Import Project Report）、上传 `.nvp` 走本地引擎（浏览器场景）。
+
+## 6. 验证方法
+
+```powershell
+$env:PYTHONPATH = "src"
+$env:QUALIX_NVIVO_SAMPLE = "C:\path\to\TopHighSchoolAlumnae.nvp"
+python -m pytest tests/test_nvivo_native.py -q
+python -m qualix.cli --project out.qlx --json import-nvivo "C:\path\to\sample.nvp"
+```
+
+桌面端：打开 Qualix → File → Open Project → 选择 `.nvp`，自动生成同目录 `.qlx` 并打开工作台。
+
+
+## 7. macOS 兼容方案（NVivo for Mac / `.nvpx`）
+
+- NVivo 有 macOS 版本（NVivo for Mac，项目文件为 `.nvpx`），其数据库引擎不是 SQL Server，而是 **SAP/Sybase SQL Anywhere**（NVivo 10 Mac 使用 SQL Anywhere 12，NVivo 11+ 使用 SQL Anywhere 16；`.nvpx` 为 4 KiB 页数据库，前缀常见 `00 00 00 00 00 00 09 00` 或 `03 00 00 00 5E BA 7A DA`，并在文件前部含 `Sybase`/`SAP`/`SQL Anywhere` 版本串）。
+- NVivo for Mac 应用包自带 SQL Anywhere 运行时（`dbeng16`/`dbsrv16`、`dbcapi`/`sqlanydb`）；Windows NVivo 通过按需下载的 ProjectConverter 也携带 SQL Anywhere 16 + `BlankMacProject.nvpx` 来把 `.nvpx` 转成 `.nvp`（要求主版本兼容；Mac 16+ 项目通常不能由旧版转换器打开）。
+- Qualix 的跨平台目标架构是 **统一 bridge payload + OS 适配器**：
+  1. Windows `.nvp` → SQL Server LocalDB attach 临时副本（已实现并验证）。
+  2. macOS `.nvpx` → 检测 NVivo for Mac（或 `QUALIX_SQLANY_ENGINE` 指定的 SQL Anywhere 16 运行时）→ 复制到临时目录 → 启动临时个人数据库服务（本地/Unix socket，不监听外网）→ 用 `sqlanydb`/SQL Anywhere DB-API 读取 `wiwalisataob2aaf` schema 的表/视图（注意 Mac schema 有 `Deleted` 软删除列与 INSTEAD OF DELETE 触发器，查询时必须过滤 `Deleted=0`）→ 输出同一 JSON payload → 停止引擎并清理副本 → `import_nvp_project` 复用 `legacy_project` 导入 `.qlx`。
+  3. Windows/macOS 上 `.nvpx` 若本机没有 SQL Anywhere 运行时：返回明确可操作错误（安装/打开 NVivo for Mac，或导出 QDPX/QDC，或 Windows NVivo 打开 `.nvpx` 另存 `.nvp`）。
+  4. macOS 上 `.nvp`（SQL Server MDF）没有 LocalDB：可选用本机/容器中的 SQL Server（Docker `mssql/server` + `pymssql`/`pyodbc`，或远程 Windows SQL Server），否则提示在 Windows NVivo 转成 `.nvpx`/QDPX/QDC；不建议把纯 Python MDF 解析当生产方案（SQL Server 压缩记录、LOB、版本页格式复杂）。
+- 交叉兼容的现实路径：
+  - Mac 用户首选：直接在 Qualix macOS 中读取 `.nvpx`（需要 SQL Anywhere 16 运行时；优先复用 NVivo for Mac 自带引擎）。
+  - Windows 用户：直接读取 `.nvp`（已实现）；如需读 `.nvpx`，可在 Windows NVivo 中打开并转换（会生成 `.nvp`）或导出 QDPX/QDC。
+  - 无 NVivo 运行时的环境：QDPX/QDC 是唯一不依赖专有数据库引擎的开放互换路径（但 NVivo 自身导出 QDPX 会省略查询/矩阵/部分注解等，见 manual nvivo.md:579-584）。
+- 当前实现状态：Windows `.nvp` 原生加载已完成；macOS `.nvpx` 的 SQL Anywhere 适配器骨架已落地但默认关闭（第 8 节）；本机无 SQL Anywhere 运行时和真实 `.nvpx` 数据样本，尚不能诚实宣称已验证（已有 NVivo 10/11 空 Mac 样本可供检测/门禁测试）。macOS 桌面安装包也需要在 macOS runner 上构建/签名（Tauri 无法从 Windows 交叉编译）。
+
+
+## 8. macOS `.nvpx` 实施门禁与设计决策（2026-12-25）
+
+经设计评审后，保留现有 Windows `.nvp` 流程不变，先落地共享架构和默认关闭的 `.nvpx` 适配器骨架：
+
+- 模块拆分方向：`nvp_project.py` 继续作为公共 API/检测/dispatch/完整性校验；Windows LocalDB bridge 留在其中；新增 `nvpx_macos.py` 负责 SQL Anywhere 运行时发现、临时库生命周期与抽取；`legacy_project.py` 共用映射/事务/Undo。
+- 检测统一读取最多 64 KiB 前缀：识别 SQL Server MDF `01 0F 00 00`、SQL Anywhere 4 KiB 页候选签名/厂商字符串；扩展名只作路由提示，签名冲突和损坏文件在启动任何引擎前拒绝。
+- `.nvpx` 默认关闭，设置 `QUALIX_ENABLE_NVPX=1` 且本机有可信 SQL Anywhere 运行时（`QUALIX_SQLANY_ENGINE` 或已安装桌面应用自带 `dbeng16`）才尝试；否则返回可操作错误并建议 QDPX/QDC 或转换。CLI/桌面不再提前硬拒绝 `.nvpx`，由 Python 适配器统一决定可用性/报错。
+- 运行时发现：`QUALIX_SQLANY_ENGINE` / `QUALIX_SQLANY_HOME` / `SQLANYSHOME` 或 macOS 应用包/标准安装目录；需要 `dbeng16`（`dbsrv16` 仅显式允许）与 `dbcapi` 库 + 可选 `sqlanydb` 驱动（`pip install .[nvpx]`，sidecar 构建时有则收集）。
+- 临时副本 + 只读/仅共享内存候选参数（`-x none -xs none -r -ga`，`LINKS=ShMem;AutoStart=NO`），不猜凭据：连接串通过 `QUALIX_SQLANY_CONNECT` 显式提供；启动/抽取/关闭有界超时，owned 进程在 `finally` 终止/回收；原文件 SHA-256/mtime 前后校验。
+- 抽取使用 DB-API `cursor.description` 动态列、只读 allowlist schema `wiwalisataob2aaf`，有 `Deleted` 列时强制 `Deleted = 0`，缺失核心表报错、缺失可选表报告；Mac 名称编码/Unicode 偏移需真实 Mac 项目再验证。
+- 测试门禁 A/B 已落地：`tests/test_nvpx_macos.py`（检测/冲突、默认禁用、运行时发现、伪 DB-API Deleted 过滤/核心表校验、伪引擎只读参数与清理、缺凭据 fail-closed）+ 既有 Windows 真实 sample 回归；C/D/E（macOS 运行时、真实 Mac 项目、签名分发包）仍需 macOS runner 与真实 `.nvpx` 样本，未验证前不宣称生产可用。
+- macOS 打包：原生 runner 上 build frontend → PyInstaller sidecar（可选 sqlanydb）→ Tauri `.app`/`.dmg`，含 `.icns`；SA16 若仅 Intel 先出 x86_64，Apple Silicon 需验证 Rosetta/arm64 运行时；代码签名/notarization 作为发布门禁。

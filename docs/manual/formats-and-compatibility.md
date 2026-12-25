@@ -1,0 +1,94 @@
+# Project formats & native compatibility
+
+## The `.qlx` project file
+
+- A Qualix project is **one SQLite database** (WAL mode, schema v5): sources,
+  codebook, coding references, cases, classifications, datasets, frameworks,
+  matrices, consents, AI settings/prompts, audit log and command journal.
+- While open, `-wal`/`-shm` siblings exist; use `qualix backup` (or close the
+  app) before copying the file.
+- Anything that can open SQLite can inspect a `.qlx`; the schema lives in
+  `src/qualix/schema.sql`. Migration between schema versions is transactional
+  and creates a `.vN.bak` backup first.
+- Projects are unencrypted by design; disk encryption (BitLocker/FileVault) is
+  the confidentiality boundary.
+
+## REFI-QDA interchange (recommended)
+
+| Format | Direction | Notes |
+|---|---|---|
+| `.qdpx` (project) | import/export | XSD-validated; Qualix extension sidecar preserves annotations, AI provenance, classification options/memberships, typed/see-also links, regions; **loss report** documents everything omitted. Redaction: `none` / `masked` / `consented`. |
+| `.qdc` (codebook) | import/export | Names, colours, descriptions, category structure. Nicknames, aggregate flags and folder-vs-category distinction are not in QDC; JSON is lossless. |
+
+QDPX/QDC is the reliable path between Qualix and other QDA tools, including
+NVivo's own export functions.
+
+## Native NVivo projects
+
+| Input | Windows | macOS | Status |
+|---|---|---|---|
+| `.nvp` | ✅ native loader | conversion required | Verified on **one** official NVivo R14.23.0 sample |
+| `.nvp15` | ⚠️ same path | conversion required | Not separately verified |
+| `.nvpx` | conversion required | 🧪 experimental | Disabled by default; needs a real Mac + SQL Anywhere validation |
+
+### How `.nvp` loading works (Windows)
+
+1. Qualix copies the `.nvp` to a temporary directory (the original is never
+   attached, written or deleted).
+2. An embedded PowerShell bridge attaches the copy to SQL Server LocalDB
+   (probing `MSSQLLocalDB`, `QSRNVIVO20.6`, `QSRNVIVO12`, or
+   `QUALIX_NVIVO_SQL_INSTANCE`).
+3. Tables (items, sources, coding references, regions, roles, annotations,
+   queries, matrices, sets, users, event log, dynamic `Dataset_*` tables…) are
+   dumped to a JSON payload; name encoding (key-887) is decoded.
+4. The temporary database is dropped, the original file's SHA-256 is verified
+   unchanged, and the payload is imported as one undoable command group.
+
+Verified results on the official *Top High School Alumnae Survey*
+(R14.23.0, Project.Version 20.8.0.3): 104 codes, 520 cases, 19 attributes,
+9,861 attribute values, **6,318 of 17,465** `NodeReference` rows imported
+(the rest are skipped and reported, predominantly Type 14 matrix/result
+connection nodes), 3 sources + 3 memos, 8 sets, 13 queries, 16 matrices.
+
+Known limits after import: survey dataset rows/cell-region references are
+incomplete, typed attributes/options simplified, queries/matrices stored as
+metadata/raw XML (not executable), media blobs not extracted, password-
+protected projects not handled. `.nvp15` and older/newer versions are
+unverified. Details and roadmap: [`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md).
+
+### macOS `.nvpx` (experimental)
+
+`.nvpx` is a SAP/Sybase SQL Anywhere 16 database, not SQL Server. The adapter
+(`src/qualix/importers/nvpx_macos.py`) is **disabled by default**:
+
+```bash
+export QUALIX_ENABLE_NVPX=1
+export QUALIX_SQLANY_ENGINE=/path/to/dbeng16        # or rely on discovery
+export QUALIX_SQLANY_CONNECT="UID=...;PWD=...;..."  # credentials are never guessed
+python -m qualix.cli --project out.qlx --json import-nvivo study.nvpx
+```
+
+It copies the file, starts a read-only, shared-memory-only engine, filters
+soft-deleted rows (`Deleted = 0`), and reuses the same import path. Until it
+is validated against a real populated Mac project (gates C/D/E in the
+compatibility doc), treat it as a skeleton and prefer QDPX/QDC or converting
+on Windows.
+
+## Legacy bridge JSON
+
+`import-legacy` consumes the JSON payload produced by the native bridges (or
+your own tooling): tables for project, users, items, sources, extended items,
+coding references, regions, roles, links, annotations, queries, matrices,
+categories, search folders, framework matrices, dataset tracking, event log
+and dynamic datasets. `.nvp`/`.nvp15`/`.nvpx` files passed to `import-legacy`
+are routed to the native loader automatically.
+
+## Other formats
+
+- `.nvb` (NVivo backups), `.nvcx` (captures), `.nvr`/`.nvx` (report criteria):
+  planned - see [ROADMAP](../../ROADMAP.md).
+- Survey files (CSV/TSV/XLSX) and classification sheets have their own
+  importers with strict validation (row/column limits, encoding detection,
+  type checking) - see [Cases](cases-classifications.md).
+- Media (audio/video/image) sources are on the roadmap; text/PDF sources are
+  supported today and transcripts can be imported as text.

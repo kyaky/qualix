@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qualix — qualitative analysis</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235C1B6B'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='21' font-weight='700' text-anchor='middle' fill='%23ffffff'%3Eq%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css?v=0.2.6">
+</head>
+<body>
+
+<!-- ── Title bar (purple brand strip) ───────────────────────────────── -->
+<header class="titlebar">
+  <button class="brand" id="brand-home" title="Go to the Start page">
+    <span class="brand-mark">Q</span><span class="brand-name">Qualix</span>
+  </button>
+  <div class="titlebar-project">
+    <span id="project-title" class="project-title">Loading…</span>
+    <span class="titlebar-chip">Local SQLite project</span>
+  </div>
+  <div class="titlebar-right">
+    <span id="title-stats" class="title-stats"></span>
+    <a class="titlebar-link" href="/app/" title="Open the modern workbench">New workbench ↗</a>
+  </div>
+</header>
+
+<!-- ── Ribbon (tabs + command groups) ────────────────────────────────── -->
+<div class="ribbon" id="ribbon">
+  <div class="ribbon-tabs" id="ribbon-tabs" role="tablist">
+    <button class="ribbon-tab" data-ribbon="file">File</button>
+    <button class="ribbon-tab active" data-ribbon="home">Home</button>
+    <button class="ribbon-tab" data-ribbon="create">Create</button>
+    <button class="ribbon-tab" data-ribbon="import">Import</button>
+    <button class="ribbon-tab" data-ribbon="explore">Explore</button>
+    <button class="ribbon-tab" data-ribbon="analyze">Analyze</button>
+    <button class="ribbon-tab" data-ribbon="share">Share</button>
+    <button class="ribbon-tab" data-ribbon="view">View</button>
+  </div>
+  <div class="ribbon-panel" id="ribbon-panel"></div>
+</div>
+
+<!-- ── Workspace: Navigation pane + Detail view ──────────────────────── -->
+<div class="workspace" id="workspace">
+
+  <aside class="nav-pane" id="nav-pane">
+    <div class="nav-header">
+      <span class="nav-title">Navigation</span>
+      <button class="icon-btn" id="nav-collapse" title="Collapse navigation">‹</button>
+    </div>
+    <div class="nav-filter">
+      <input id="tree-filter" type="search" placeholder="Filter items…" autocomplete="off">
+    </div>
+    <div id="tree" class="tree" role="tree"></div>
+    <div class="nav-footer" id="nav-footer"></div>
+  </aside>
+
+  <main class="detail-pane">
+    <div class="view-tabs" id="view-tabs">
+      <button class="view-tab active" data-view="sources">Sources</button>
+      <button class="view-tab" data-view="codes">Codes</button>
+      <button class="view-tab" data-view="queries">Queries</button>
+      <button class="view-tab" data-view="framework">Framework Matrices</button>
+      <button class="view-tab" data-view="cases">Cases &amp; Classifications</button>
+      <button class="view-tab" data-view="graph">Graph</button>
+      <button class="view-tab" data-view="ai">AI Review</button>
+      <button class="view-tab" data-view="report">Report</button>
+      <div class="view-tab-spacer"></div>
+      <span class="view-context" id="view-context"></span>
+    </div>
+
+    <div class="views" id="views">
+
+      <!-- Start page (sidebar + tiles + three-column layout) -->
+      <section id="view-welcome" class="view">
+        <div class="welcome">
+          <div class="welcome-side">
+            <div class="welcome-brand"><span class="brand-mark">Q</span> Qualix</div>
+            <p class="welcome-lead">To get started, create a new source, import a file, or explore your project.</p>
+            <nav class="welcome-nav">
+              <button data-action="import">Open or import sources</button>
+              <button data-action="goto-queries">Run a query</button>
+              <button data-action="goto-framework">Framework matrices</button>
+              <button data-action="goto-report">Project summary</button>
+            </nav>
+            <div class="welcome-side-foot">Qualix 0.1.0 · single-file SQLite</div>
+          </div>
+          <div class="welcome-main">
+            <div class="welcome-tiles">
+              <button class="tile tile-primary" data-action="new-text">
+                <span class="tile-plus">＋</span><span class="tile-label">New Source</span>
+              </button>
+              <button class="tile" data-action="new-code">
+                <span class="tile-glyph">◇</span><span class="tile-label">New Code</span>
+              </button>
+              <button class="tile" data-action="new-case">
+                <span class="tile-glyph">◎</span><span class="tile-label">New Case</span>
+              </button>
+              <button class="tile" data-action="import">
+                <span class="tile-glyph">⇪</span><span class="tile-label">Import File</span>
+              </button>
+            </div>
+            <div class="welcome-cols">
+              <div class="welcome-col">
+                <h3>Project</h3>
+                <div id="welcome-stats" class="welcome-stats"></div>
+              </div>
+              <div class="welcome-col">
+                <h3>Getting Started</h3>
+                <ol class="welcome-steps">
+                  <li><strong>Import sources</strong> — text, Markdown, DOCX, PDF, HTML or CSV/TSV.</li>
+                  <li><strong>Code</strong> — select text in a source, then use <em>Code selection…</em>.</li>
+                  <li><strong>Explore</strong> — text search, word frequency, coding and matrix queries.</li>
+                  <li><strong>Report</strong> — project summary, framework matrices and exports.</li>
+                </ol>
+              </div>
+              <div class="welcome-col">
+                <h3>Learn &amp; Connect</h3>
+                <ul class="welcome-links">
+                  <li><strong>Share</strong> — export read-only HTML/ZIP share packages or project reports (QDPX export/import is available from the CLI: <code>export-qdpx</code> / <code>import-qdpx</code>).</li>
+                  <li><strong>Analyze</strong> — coding queries, matrices and comparison.</li>
+                  <li><strong>Search the ribbon</strong> — commands are grouped by task under each tab.</li>
+                  <li><strong>Docs</strong> — see ARCHITECTURE.md and PARITY.md in the repository.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sources -->
+      <section id="view-sources" class="view active">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Sources</h2>
+            <p class="view-subtitle">Read and code your documents, transcripts and datasets.</p>
+          </div>
+          <div class="row tight">
+            <button class="btn" id="src-import-btn">⇪ Import</button>
+            <button class="btn" id="src-new-text-btn">＋ New Text Source</button>
+          </div>
+        </div>
+        <div class="workbench">
+          <div class="pane list-pane">
+            <div class="pane-head"><span>Source List</span><span class="pane-count" id="sources-count"></span></div>
+            <div id="source-list" class="data-list"></div>
+          </div>
+          <div class="pane viewer-pane">
+            <div class="pane-head"><span>Detail View — Source</span></div>
+            <div id="source-viewer" class="pane-body">
+              <div class="empty-state">
+                <div class="empty-glyph">▤</div>
+                <p>Select a source from the navigation tree or list to read and code it.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Codes -->
+      <section id="view-codes" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Codes</h2>
+            <p class="view-subtitle">Themes and categories — with references, sources and coverage.</p>
+          </div>
+          <div class="row tight">
+            <button class="btn" id="code-new-btn">＋ New Code</button>
+          </div>
+        </div>
+        <div class="workbench">
+          <div class="pane list-pane">
+            <div class="pane-head"><span>Code List</span><span class="pane-count" id="codes-count"></span></div>
+            <div id="code-list" class="data-list"></div>
+          </div>
+          <div class="pane viewer-pane">
+            <div class="pane-head"><span>Detail View — Code</span></div>
+            <div id="code-detail" class="pane-body">
+              <div class="empty-state">
+                <div class="empty-glyph">◇</div>
+                <p>Select a code to see its references.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Queries -->
+      <section id="view-queries" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Queries</h2>
+            <p class="view-subtitle">Search text, count words, combine coding and build matrices.</p>
+          </div>
+        </div>
+        <div class="query-grid">
+          <div class="card query-card">
+            <h3 class="card-title">Text Search</h3>
+            <div class="row">
+              <input id="ts-q" placeholder="Search terms…" class="grow">
+              <select id="ts-mode">
+                <option value="phrase">exact phrase</option>
+                <option value="all" selected>all of these words</option>
+                <option value="any">any of these words</option>
+                <option value="boolean">boolean (AND / OR / NOT, &quot;phrases&quot;)</option>
+              </select>
+              <button id="ts-run" class="btn primary">Search</button>
+            </div>
+            <div class="row small options-row">
+              <label><input type="checkbox" id="ts-case"> Match case</label>
+              <label><input type="checkbox" id="ts-whole" checked> Whole words</label>
+              <label><input type="checkbox" id="ts-wild"> Wildcards (* ?)</label>
+            </div>
+            <div class="row small saved-search-row">
+              <input id="ts-saved-name" placeholder="Saved search name (optional)">
+              <button id="ts-save" class="btn small">Save search</button>
+              <select id="ts-saved"><option value="">Saved searches…</option></select>
+              <button id="ts-saved-run" class="btn small">Run saved</button>
+              <button id="ts-saved-del" class="btn small">Delete</button>
+            </div>
+            <div id="ts-results" class="results"></div>
+          </div>
+
+          <div class="card query-card">
+            <h3 class="card-title">Word Frequency</h3>
+            <div class="row small options-row">
+              <label><input type="checkbox" id="wf-stop" checked> Use stop words</label>
+              <label>Min length <input id="wf-minlen" type="number" min="1" value="2" class="num-input"></label>
+              <button id="wf-run" class="btn primary">Run</button>
+            </div>
+            <div id="wf-results" class="results"></div>
+          </div>
+
+          <div class="card query-card">
+            <h3 class="card-title">Coding Query</h3>
+            <div class="row">
+              <select id="cq-op">
+                <option value="AND">AND — coded at all</option>
+                <option value="OR">OR — coded at any</option>
+                <option value="ANDNOT">AND NOT — coded at A but not B</option>
+                <option value="NEAR">NEAR — coded near each other</option>
+              </select>
+              <label class="small">Distance <input id="cq-dist" type="number" value="100" class="num-input"></label>
+              <button id="cq-run" class="btn primary">Run</button>
+            </div>
+            <div class="field-label">Codes</div>
+            <div id="cq-codes" class="code-picker"></div>
+            <div id="cq-results" class="results"></div>
+          </div>
+
+          <div class="card query-card">
+            <h3 class="card-title">Matrix Coding</h3>
+            <div class="row">
+              <select id="mx-count">
+                <option value="references">coding references</option>
+                <option value="sources">sources</option>
+                <option value="characters">characters</option>
+              </select>
+              <button id="mx-run" class="btn primary">Run</button>
+            </div>
+            <div class="field-label">Codes (rows &amp; columns)</div>
+            <div id="mx-codes" class="code-picker"></div>
+            <div id="mx-results" class="results"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Framework matrices -->
+      <section id="view-framework" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Framework Matrices</h2>
+            <p class="view-subtitle">Rows × columns of sources and codes, with a summary in every cell.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row">
+            <input id="fw-name" placeholder="New framework matrix name" class="grow">
+            <button id="fw-create" class="btn primary">Create matrix</button>
+          </div>
+          <div id="fw-list" class="data-list"></div>
+        </div>
+        <div id="fw-detail"></div>
+      </section>
+
+      <!-- Cases & classifications -->
+      <section id="view-cases" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Cases &amp; Classifications</h2>
+            <p class="view-subtitle">Participants, sites and attributes (age, role, …).</p>
+          </div>
+        </div>
+        <div class="query-grid">
+          <div class="card">
+            <h3 class="card-title">Cases</h3>
+            <div class="row"><input id="case-name" placeholder="New case name" class="grow"><button id="case-create" class="btn primary">Create</button></div>
+            <div id="case-list" class="results"></div>
+          </div>
+          <div class="card">
+            <h3 class="card-title">Classifications</h3>
+            <div class="row">
+              <input id="cls-name" placeholder="Classification name" class="grow">
+              <input id="cls-attrs" placeholder="Attributes (comma separated)" class="grow">
+              <button id="cls-create" class="btn primary">Create</button>
+            </div>
+            <div id="cls-list" class="results"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Graph -->
+      <section id="view-graph" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Co-occurrence Graph</h2>
+            <p class="view-subtitle">Codes linked when they share sources; node size = references.</p>
+          </div>
+          <div class="row tight"><button id="graph-run" class="btn">↻ Update graph</button></div>
+        </div>
+        <div class="card">
+          <div id="graph-box"></div>
+          <div id="graph-table" class="results"></div>
+        </div>
+      </section>
+
+      <!-- AI Review -->
+      <section id="view-ai" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">AI Review</h2>
+            <p class="view-subtitle">Review grounded AI suggestions before they become coding. Nothing is applied without your confirmation.</p>
+          </div>
+          <div class="row tight">
+            <label class="ai-filter-field"><input type="checkbox" id="ai-coder-visible" checked> Show AI coder in coding lists</label>
+            <button id="ai-compare-btn" class="btn">⇄ Human vs AI</button>
+            <button id="ai-refresh-btn" class="btn">↻ Refresh</button>
+            <button id="ai-statement-btn" class="btn primary">▤ AI use statement</button>
+          </div>
+        </div>
+        <div class="card ai-provider-card">
+          <div class="ai-provider-head">
+            <div><strong>New provider run</strong> <span class="mini">Preview the exact source text and data scope before consenting to send it.</span></div>
+            <div class="row tight">
+              <label class="ai-filter-field"><input type="checkbox" id="ai-enabled-toggle"> Project AI enabled</label>
+              <button class="btn small" id="ai-provider-toggle" aria-expanded="false" aria-controls="ai-provider-form">▸ Provider run</button>
+            </div>
+          </div>
+          <div id="ai-provider-form" class="ai-provider-form collapsed">
+            <div class="row">
+              <label class="ai-filter-field">Source <select id="ai-run-source" class="ai-wide"></select></label>
+              <label class="ai-filter-field">Provider
+                <select id="ai-run-kind">
+                  <option value="openai_compatible">OpenAI-compatible</option>
+                  <option value="ollama">Ollama (local)</option>
+                  <option value="n1s">n1s.ai preset</option>
+                </select>
+              </label>
+              <label class="ai-filter-field">Base URL <input id="ai-run-base" placeholder="http://127.0.0.1:11434/v1" class="ai-wide"></label>
+              <label class="ai-filter-field">Model <input id="ai-run-model" placeholder="model name"></label>
+            </div>
+            <div class="row">
+              <label class="ai-filter-field">API key env <input id="ai-run-keyenv" placeholder="OPENAI_API_KEY (optional)"></label>
+              <label class="ai-filter-field">Prompt name <input id="ai-run-prompt-name" value="coding"></label>
+              <label class="ai-filter-field grow">Prompt template <input id="ai-run-prompt" class="grow" placeholder="Optional coding instructions…"></label>
+            </div>
+            <div class="row">
+              <button id="ai-run-preview" class="btn">◎ Preview data to send</button>
+              <button id="ai-run-go" class="btn primary" disabled>▶ Generate suggestions</button>
+              <button id="ai-run-cancel" class="btn small danger" type="button" hidden>■ Cancel run</button>
+              <span id="ai-run-status" class="mini" role="status" aria-live="polite"></span>
+            </div>
+            <div id="ai-run-preview-box" class="ai-provider-preview" role="region" aria-label="Provider data preview"></div>
+          </div>
+        </div>
+        <div class="card ai-toolbar">
+          <div class="row tight ai-filters">
+            <label class="ai-filter-field">Source
+              <select id="ai-filter-source"><option value="">All sources</option></select>
+            </label>
+            <label class="ai-filter-field">Status
+              <select id="ai-filter-status">
+                <option value="">All statuses</option>
+                <option value="suggested">Suggested</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="disputed">Disputed</option>
+                <option value="stale">Stale — review</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </label>
+            <label class="ai-filter-field">Run
+              <select id="ai-filter-run"><option value="">All runs</option></select>
+            </label>
+            <span id="ai-counts" class="mini ai-counts"></span>
+          </div>
+        </div>
+        <div class="ai-layout">
+          <aside class="ai-side">
+            <div class="card ai-side-card">
+              <div class="card-title">Runs</div>
+              <div id="ai-runs" class="ai-runs"></div>
+            </div>
+            <div class="card ai-side-card" id="ai-statement-card">
+              <div class="card-title">AI use statement</div>
+              <div id="ai-statement" class="ai-statement"></div>
+            </div>
+          </aside>
+          <div id="ai-suggestions" class="ai-suggestions"></div>
+        </div>
+      </section>
+
+      <!-- Report -->
+      <section id="view-report" class="view">
+        <div class="view-toolbar">
+          <div>
+            <h2 class="view-title">Project Summary Report</h2>
+            <p class="view-subtitle">Counts, codes and references — the classic project overview.</p>
+          </div>
+          <div class="row tight">
+            <select id="report-format" aria-label="Export format">
+              <option value="xlsx">XLSX workbook</option>
+              <option value="docx">DOCX report</option>
+              <option value="pdf">PDF report</option>
+              <option value="html">HTML report</option>
+              <option value="md">Markdown</option>
+              <option value="csv">CSV extracts</option>
+              <option value="tsv">TSV extracts</option>
+              <option value="json">JSON bundle</option>
+              <option value="graphml">GraphML</option>
+            </select>
+            <button id="report-export-btn" class="btn">⤓ Export</button>
+            <button id="report-run" class="btn">↻ Refresh</button>
+            <button id="report-save" class="btn primary">Save as report item</button>
+          </div>
+        </div>
+        <div class="card"><div id="report-view"></div></div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<footer class="statusbar">
+  <span id="status-left">Ready</span>
+  <span id="status-center"></span>
+  <span id="status-right">Qualix 0.1.0 · local SQLite</span>
+</footer>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="btn">Cancel</button>
+      <button id="modal-ok" class="btn primary">OK</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js?v=0.2.6"></script>
+</body>
+</html>

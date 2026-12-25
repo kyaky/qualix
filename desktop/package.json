@@ -1,0 +1,16 @@
+{
+  "name": "qualix-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "qualix desktop shell (Tauri 2 + local Python engine)",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "npm run sidecar && tauri build",
+    "tauri": "tauri",
+    "sidecar": "python scripts/build_sidecar.py",
+    "build:app": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

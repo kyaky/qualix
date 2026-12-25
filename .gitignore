@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+# Qualix repository hygiene: secrets, local data, generated artifacts
+# ---------------------------------------------------------------------------
+
+# Secrets / local environment (never commit)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.token
+secrets*
+*.secret
+credentials*.json
+
+# Local QDA projects and native/interchange project files (user data)
+*.qlx
+*.qlx-*
+*.qlx.lock
+*.bak
+*.bak-*
+*.nvp
+*.nvp15
+*.nvpx
+*.nvpx~
+*.nvb
+*.tmp.nvp
+*.qdpx
+*.qdc
+*.nvcx
+demo.qlx*
+# Local-only commercial sample export (contains plaintext source text and
+# user profiles); not redistributed. See tests/fixtures/README.md.
+tests/fixtures/sample_project_export.json
+
+# Local verification, research notes, screenshots; curated docs live in docs/
+verification/
+capture/
+research/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+desktop/node_modules/
+desktop/build/
+desktop/sidecar-dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/resources/
+*.tsbuildinfo
+
+# Runtime logs / local databases / temp files
+*.log
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.tmp
+*.pid
+*.lock
+# Keep the Rust manifest lockfile as a reproducible build input.
+!desktop/src-tauri/Cargo.lock
+# Prebuilt React workbench bundle shipped for zero-Node installs is intentional;
+# it contains only compiled static assets (no maps, databases or secrets).
+
+# Editors / OS / tooling
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+.playwright-mcp/
+.claude/
+.codex/
+.pytest_cache/

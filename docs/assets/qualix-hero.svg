@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Qualix — Local-first qualitative analysis</title>
+  <desc id="desc">On a deep indigo-to-teal background, a branching code tree leads into highlighted passages inside a large letter Q. The same colors appear in a small analysis matrix on the right.</desc>
+  <defs>
+    <linearGradient id="card" x1="0" y1="0.25" x2="1" y2="0.75">
+      <stop stop-color="#21194f"/>
+      <stop offset=".45" stop-color="#121c43"/>
+      <stop offset="1" stop-color="#074248"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#228f95" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#228f95" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="upper" gradientUnits="userSpaceOnUse" x1="699" y1="215" x2="1022" y2="229">
+      <stop stop-color="#b3a3ff"/>
+      <stop offset=".44" stop-color="#8ccfff"/>
+      <stop offset="1" stop-color="#66f0cd"/>
+    </linearGradient>
+    <linearGradient id="lower" gradientUnits="userSpaceOnUse" x1="699" y1="397" x2="1000" y2="440">
+      <stop stop-color="#9686f7"/>
+      <stop offset=".53" stop-color="#77baff"/>
+      <stop offset="1" stop-color="#64e7ce"/>
+    </linearGradient>
+    <clipPath id="bounds">
+      <rect width="1200" height="630" rx="32"/>
+    </clipPath>
+    <rect id="cell" width="16" height="16" rx="4"/>
+  </defs>
+
+  <g clip-path="url(#bounds)">
+    <rect width="1200" height="630" fill="url(#card)"/>
+    <circle cx="857" cy="306" r="410" fill="url(#aura)"/>
+
+    <!-- Fine concentric guides around the Q -->
+    <g fill="none" stroke="#99e8ee" stroke-width="1.25">
+      <circle cx="857" cy="306" r="226" stroke-opacity=".17"/>
+      <circle cx="857" cy="306" r="264" stroke-opacity=".11"/>
+      <circle cx="857" cy="306" r="310" stroke-opacity=".07"/>
+      <circle cx="857" cy="306" r="366" stroke-opacity=".045"/>
+    </g>
+    <g fill="#aacbff">
+      <circle cx="725" cy="77.4" r="4" opacity=".72"/>
+      <circle cx="661.3" cy="419" r="3.5" opacity=".7"/>
+      <circle cx="857" cy="570" r="4" opacity=".55"/>
+    </g>
+    <g fill="#7aedd5">
+      <circle cx="1052.7" cy="193" r="4"/>
+      <circle cx="1096.3" cy="417.6" r="3.5" opacity=".65"/>
+    </g>
+    <path d="M595 150h14m-7-7v14m481-45h14m-7-7v14M688 521h12m-6-6v12"
+          fill="none" stroke="#c1e4ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- Open sides let the code branches and matrix sit on the same axis. -->
+    <g fill="none" stroke-width="43" stroke-linecap="round">
+      <path d="M699.4 215a182 182 0 0 1 322.55 14.08" stroke="url(#upper)"/>
+      <path d="M699.4 397a182 182 0 0 0 322.55-14.08" stroke="url(#lower)"/>
+      <path d="M946 395l119 119" stroke="url(#lower)"/>
+    </g>
+
+    <!-- Code hierarchy -->
+    <g fill="none" stroke-width="3.5" stroke-linecap="round">
+      <path d="M585 306h64" stroke="#a99afc"/>
+      <path d="M649 306v-37q0-19 19-19h55" stroke="#6ee8cc"/>
+      <path d="M649 306h74" stroke="#ffb68e"/>
+      <path d="M649 306v37q0 19 19 19h55" stroke="#b2a2ff"/>
+    </g>
+    <circle cx="585" cy="306" r="22" fill="#a99afc" opacity=".16"/>
+    <circle cx="585" cy="306" r="12" fill="#c0b4ff"/>
+    <circle cx="649" cy="306" r="10" fill="#172e4c" stroke="#d5e2ff" stroke-width="4"/>
+    <circle cx="723" cy="250" r="9" fill="#6ee8cc"/>
+    <circle cx="723" cy="306" r="9" fill="#ffb68e"/>
+    <circle cx="723" cy="362" r="9" fill="#b2a2ff"/>
+
+    <!-- Coded transcript -->
+    <g fill="none" stroke="#c8deed" stroke-opacity=".7" stroke-width="8" stroke-linecap="round">
+      <path d="M769 222h47m19 0h68m19 0h23M903 250h54"/>
+      <path d="M759 278h71m19 0h33m19 0h65M759 306h58"/>
+      <path d="M759 334h32m19 0h87m19 0h44M882 362h68"/>
+      <path d="M769 390h84m19 0h37"/>
+    </g>
+    <g fill-opacity=".22">
+      <rect x="749" y="238" width="140" height="24" rx="6" fill="#6ee8cc"/>
+      <rect x="831" y="294" width="145" height="24" rx="6" fill="#ffb68e"/>
+      <rect x="749" y="350" width="119" height="24" rx="6" fill="#b2a2ff"/>
+    </g>
+    <g fill="none" stroke-width="8" stroke-linecap="round">
+      <path d="M759 250h39m17 0h64" stroke="#6ee8cc"/>
+      <path d="M841 306h72m17 0h36" stroke="#ffb68e"/>
+      <path d="M759 362h60m17 0h22" stroke="#bfb1ff"/>
+    </g>
+
+    <!-- Analysis matrix -->
+    <g transform="translate(1010 263)" fill="#6ee8cc">
+      <use href="#cell" opacity=".35"/>
+      <use href="#cell" x="23"/>
+      <use href="#cell" x="46" opacity=".55"/>
+      <use href="#cell" x="69" opacity=".22"/>
+      <use href="#cell" x="92" opacity=".75"/>
+      <g transform="translate(0 23)" fill="#ffb68e">
+        <use href="#cell" opacity=".85"/>
+        <use href="#cell" x="23" opacity=".3"/>
+        <use href="#cell" x="46" opacity=".55"/>
+        <use href="#cell" x="69"/>
+        <use href="#cell" x="92" opacity=".3"/>
+      </g>
+      <g transform="translate(0 46)" fill="#b2a2ff">
+        <use href="#cell" opacity=".4"/>
+        <use href="#cell" x="23" opacity=".7"/>
+        <use href="#cell" x="46"/>
+        <use href="#cell" x="69" opacity=".35"/>
+        <use href="#cell" x="92" opacity=".65"/>
+      </g>
+      <g transform="translate(0 69)">
+        <use href="#cell"/>
+        <use href="#cell" x="23" opacity=".55"/>
+        <use href="#cell" x="46" opacity=".25"/>
+        <use href="#cell" x="69" opacity=".8"/>
+        <use href="#cell" x="92" opacity=".4"/>
+      </g>
+    </g>
+  </g>
+
+  <g font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <text x="77" y="331" fill="#ffffff" font-size="146" font-weight="700" letter-spacing="-7">Qualix</text>
+    <text x="84" y="399" fill="#dce5ff" font-size="31" font-weight="400">Local-first qualitative analysis</text>
+  </g>
+  <rect x="1" y="1" width="1198" height="628" rx="31" fill="none" stroke="#b3cffc" stroke-opacity=".18" stroke-width="2"/>
+</svg>
