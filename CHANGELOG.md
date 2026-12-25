@@ -63,6 +63,18 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   `DatasetPanel` (sticky headers, paging, cell -> focused response passage,
   Open in Coding with the same selection, matched case links). Layouts other
   than per_response show an explicit unsupported state.
+- Dataset recovery and replay safety (Wave 5): ordinary item/dataset deletion
+  now snapshots `dataset_row_payloads` so undo restores original payloads
+  byte-for-byte across repeated cycles and withdrawals afterwards are still
+  scrubbed; item deletion and FK-modified snapshot helpers use connection-local
+  temporary ID sets instead of unbounded SQL parameter lists, so large native
+  imports (10k rows/100k references) delete, undo and redo without SQLite
+  variable-limit failures; FK-modified dataset column snapshots are limited to
+  actually affected mappings. Benchmark script reports SQLite variable limit,
+  undo/redo timings, byte-exact journal sizes and baseline/import/undo/redo
+  fingerprints.
+- Dataset grid case links now preselect the target case in the Cases
+  workspace (one-shot request; consumed once and cleared on missing targets).
 - Bilingual documentation: English remains canonical and a Simplified Chinese
   mirror is available at `docs/zh/` (README, native-format notes, user manual)
   with language switches on every page.

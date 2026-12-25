@@ -221,6 +221,14 @@ Official downloadable sample:
   splits) and accepts only the verified `StartX=0`, `OfX` explicit,
   `LengthX=OfX+4` whole-cell overhang. Reference counters reflect actual
   inserted rows.
+- Recovery and scale (Wave 5): ordinary item/dataset deletion snapshots
+  `dataset_row_payloads`, so undo restores all 519 payloads byte-for-byte;
+  deletion and FK-modified snapshot helpers use connection-local temporary ID
+  sets instead of unbounded `IN (...)` parameters. A deterministic 10,000-row
+  x 25-column synthetic dataset (60,000 cell regions, 100,000 references)
+  completes import, deletion, undo and redo with exact counts, valid audit
+  chain and self-check: 60.8 s import with allocation tracing, 17.2 s undo,
+  31.9 s redo, 149.6 MB journal, 311.9 MB database, 1.12 GB traced peak.
 - History: the parity matrix discrepancy is explained by one coding created on
   2010-07-22 after the saved matrix was generated on 2010-06-28; the historical
   reconstruction matches 32/32 cells (asserted in `tests/test_parity.py`) while

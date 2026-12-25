@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import time
@@ -61,11 +62,13 @@ def _build_payload(rows: int, columns: int, codable: int, refs: int) -> dict:
         dataset_rows.append(row)
 
     refs_list = []
-    per_row = max(1, refs // max(1, rows))
+    per_row = refs // max(1, rows)
+    remainder = refs % max(1, rows)
     r = 0
     target = "00000000-0000-0000-0000-000000000020"
     for idx in range(1, rows + 1):
-        for k in range(per_row):
+        row_quota = max(1, per_row + (1 if idx <= remainder else 0)) if refs else 0
+        for k in range(row_quota):
             if r >= refs:
                 break
             z = codable_ordinals[k % len(codable_ordinals)]
@@ -163,22 +166,45 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="qualix-bench-") as td:
         path = Path(td) / "bench.qlx"
         proj = Project.create(path, "Benchmark")
+        def fingerprint():
+            rows = {}
+            for tbl in ("items", "sources", "regions", "coding_references",
+                        "datasets", "dataset_rows", "dataset_row_payloads",
+                        "dataset_row_attributes"):
+                rows[tbl] = int(proj.scalar(
+                    f"SELECT COUNT(*) FROM {tbl}") or 0)
+            return rows
+
+        sqlite_limit = None
         try:
+            sqlite_limit = proj.conn.getlimit(
+                sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)
+        except Exception:
+            pass
+        try:
+            baseline = fingerprint()
             tracemalloc.start()
             t1 = time.perf_counter()
             report = import_legacy_export(proj, payload)
             t_import = time.perf_counter() - t1
             current, peak = tracemalloc.get_traced_memory()
             journal_bytes = int(proj.scalar(
-                "SELECT COALESCE(SUM(length(forward) + length(inverse)), 0) "
-                "FROM command_journal") or 0)
+                "SELECT COALESCE(SUM(length(CAST(forward AS BLOB)) + "
+                "length(CAST(inverse AS BLOB))), 0) FROM command_journal") or 0)
             db_bytes = path.stat().st_size
             ok = proj.self_check()["ok"]
+            imported = fingerprint()
             from qualix.services import audit
-            t2 = time.perf_counter()
+            t_undo = time.perf_counter()
             undo = audit.undo_last(proj)
+            undo_seconds = time.perf_counter() - t_undo
+            after_undo = fingerprint()
+            t_redo = time.perf_counter()
             redo = audit.redo_last(proj)
-            t_undo_redo = time.perf_counter() - t2
+            redo_seconds = time.perf_counter() - t_redo
+            after_redo = fingerprint()
+            audit_ok = bool(audit.verify_chain(proj)["ok"])
+            check_after = proj.self_check()["ok"]
         finally:
             proj.close()
     out = {
@@ -186,7 +212,10 @@ def main() -> int:
                    "codable": args.codable, "refs": args.refs},
         "build_seconds": round(t_build, 3),
         "import_seconds": round(t_import, 3),
-        "undo_redo_seconds": round(t_undo_redo, 3),
+        "undo_seconds": round(undo_seconds, 3),
+        "redo_seconds": round(redo_seconds, 3),
+        "undo_redo_seconds": round(undo_seconds + redo_seconds, 3),
+        "sqlite_variable_limit": sqlite_limit,
         "payload_json_bytes": json_bytes,
         "journal_bytes": journal_bytes,
         "db_bytes": db_bytes,
@@ -197,12 +226,21 @@ def main() -> int:
             "dataset_cell_references": report.get("dataset_cell_references"),
             "dataset_cases_matched": report.get("dataset_cases_matched"),
         },
-        "self_check_ok": ok,
+        "self_check_ok": ok and check_after,
+        "audit_chain_ok": audit_ok,
         "undo_ok": bool(undo and undo.get("undone")),
         "redo_ok": bool(redo and redo.get("redone")),
+        "undo_matches_baseline": after_undo == baseline,
+        "redo_matches_import": after_redo == imported,
+        "counts_match": imported.get("dataset_rows") == args.rows
+            and imported.get("regions") == args.rows * args.codable
+            and imported.get("coding_references") == args.refs
+            and imported.get("dataset_row_payloads") == args.rows,
     }
     print(json.dumps(out, indent=2, ensure_ascii=False))
-    if not (ok and out["undo_ok"] and out["redo_ok"]):
+    if not (out["self_check_ok"] and out["audit_chain_ok"] and out["undo_ok"]
+            and out["redo_ok"] and out["undo_matches_baseline"]
+            and out["redo_matches_import"] and out["counts_match"]):
         return 1
     return 0
 

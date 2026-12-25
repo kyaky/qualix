@@ -23,6 +23,9 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
 - **macOS `.nvpx` (SQL Anywhere) native adapter**
   - Runtime discovery (`dbeng16`/`dbsrv16`, `dbcapi`, optional `sqlanydb`), default-disabled gate (`QUALIX_ENABLE_NVPX=1`), explicit credentials (`QUALIX_SQLANY_CONNECT`), temp-copy read-only lifecycle, `Deleted=0` filtering, shared bridge payload.
   - **Not yet validated** on macOS with SQL Anywhere runtime + real populated `.nvpx` sample; empty NVivo 10/11 Mac samples only exercise detection/gating.
+- **Dataset lifecycle recovery and scale** (Wave 5)
+  - Dataset anchor deletion snapshots `dataset_row_payloads`; undo/redo restores payloads exactly and withdrawal after restoration scrubs them.
+  - Large delete/undo/redo paths use connection-local temporary ID sets, avoiding SQLite's variable limit (verified at 10k rows/100k refs and intermediate 1,900 rows).
 - **Windows `.nvp` fidelity beyond core entities**
   - Survey datasets are materialized end to end (519 rows, 2,608 cell regions, 519 case bindings, 6,312 cell refs + 6 whole-column refs on the verified R14.23.0 sample) with per-response sources, row payloads, dataset row attribute provenance, dataset-scoped queries, cell-aware coverage/reader highlights, QDPX projection and `case code --row --col` resolution. Still partial: explicit select-domain options, provenance for the 19th derived attribute, a dedicated dataset grid UI, media blobs, and query/matrix executability. `.nvp15` and other NVivo versions still need verification.
 - **Matrix parity (resolved)**
@@ -34,7 +37,7 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
 
 1. **Native NVivo fidelity**
    - Explicit select-domain options policy, provenance for the derived attribute without a physical classifying column, and remaining dataset-grid polish (inline editing and raw payload downloads are intentionally out of scope).
-   - Scale baseline: a deterministic benchmark script for 10k rows x 25 columns / 100k references (current resource limits: 100k rows, 500 columns, bounded column ordinals/total cells).
+   - Scale baseline verified on a 10k rows x 25 columns / 100k references synthetic run: import, delete, undo and redo complete with exact counts and valid audit/self-check (measured 60.8 s import with allocation tracing, 17.2 s undo, 31.9 s redo, 149.6 MB journal, 1.12 GB traced peak). Remaining optimization: reduce journal/snapshot memory and import time under the provisional 60 s budget (profiling-driven).
    - Preserve original PDF/image/audio/video bytes in `source_blobs` (deferred until a real media-containing sample is available); event log/users/groups migration; password-protected projects.
    - Executable mapping for imported queries, matrices, dynamic sets, or explicit loss reporting.
    - Validate the encoder/offset handling and Type 14 skip policy against more samples (`.nvp15`, older projects).

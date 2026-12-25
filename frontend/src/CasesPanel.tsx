@@ -19,6 +19,7 @@ import {
 interface Props {
   sources: SourceRow[];
   busy: boolean;
+  openRequest?: { caseId: string; nonce: number } | null;
   privacyRevision: number;
   knownPrivacyRevision: number;
   privacyEpoch: number;
@@ -159,7 +160,7 @@ function aliasOf(item: CaseItemRow): string {
   return "";
 }
 
-export default function CasesPanel({ sources, busy, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
+export default function CasesPanel({ sources, busy, openRequest = null, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
   const [data, setData] = useState<CasesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -318,6 +319,16 @@ export default function CasesPanel({ sources, busy, privacyRevision, knownPrivac
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  const appliedOpenNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!openRequest || appliedOpenNonceRef.current === openRequest.nonce) return;
+    if (!data) return;
+    if (!data.cases.some((c) => c.item.id === openRequest.caseId)) return;
+    appliedOpenNonceRef.current = openRequest.nonce;
+    setSearch("");
+    setSelectedId(openRequest.caseId);
+  }, [openRequest, data]);
 
   useEffect(() => {
     const epochChanged = prevEpochRef.current !== privacyEpoch;

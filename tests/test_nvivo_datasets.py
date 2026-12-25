@@ -743,3 +743,60 @@ def test_dataset_grid_changed_text_duplicate_regions_and_limits(tmp_path):
     finally:
         p2.close()
 
+
+
+def test_dataset_anchor_delete_undo_restores_payloads_and_withdrawal(tmp_path):
+    from qualix.services import audit, items as items_svc, privacy
+    p = Project.create(tmp_path / "delete-undo.qlx", "Delete undo")
+    try:
+        rep = import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        before_payloads = [dict(r) for r in p.query(
+            "SELECT * FROM dataset_row_payloads ORDER BY row_index")]
+        before_rows = p.scalar("SELECT COUNT(*) FROM dataset_rows")
+        assert len(before_payloads) == 2
+        for _cycle in range(3):
+            items_svc.delete(p, anchor)
+            assert p.scalar("SELECT COUNT(*) FROM dataset_row_payloads") == 0
+            assert audit.undo_last(p)["undone"] is True
+            assert [dict(r) for r in p.query(
+                "SELECT * FROM dataset_row_payloads ORDER BY row_index")] == before_payloads
+            assert p.scalar("SELECT COUNT(*) FROM dataset_rows") == before_rows
+            assert p.scalar("SELECT COUNT(*) FROM dataset_row_attributes") == 2
+            assert p.self_check()["ok"] is True
+            assert audit.redo_last(p)["redone"] is True
+            assert p.scalar("SELECT COUNT(*) FROM dataset_row_payloads") == 0
+            assert audit.undo_last(p)["undone"] is True
+        # Withdrawal after restoration still removes the payload and journal.
+        resp0 = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 0")
+        privacy.withdraw_sources(p, [resp0], reason="withdraw")
+        remaining = [dict(r) for r in p.query(
+            "SELECT row_index, values_json FROM dataset_row_payloads")]
+        assert [r["row_index"] for r in remaining] == [1]
+        assert "Great service" not in (p.scalar(
+            "SELECT group_concat(forward || inverse, '') FROM command_journal") or "")
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+
+
+def test_legacy_delete_replay_augmentation_keeps_payloads_once(tmp_path):
+    from qualix.services import audit, items as items_svc
+    p = Project.create(tmp_path / "replay.qlx", "Replay")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        applying = {"ops": [{"op": "delete_rows", "table": "items",
+                              "where": {"id": [anchor]}}]}
+        aug, changed = audit._augment_opposite_for_item_deletes(
+            p, applying, {"ops": []})
+        assert changed is True
+        assert any(op.get("table") == "dataset_row_payloads"
+                   for op in audit._iter_spec_ops(aug))
+        # Repeated augmentation must recognize existing payload keys and not
+        # duplicate them.
+        aug2, changed2 = audit._augment_opposite_for_item_deletes(
+            p, applying, aug)
+        assert changed2 is False
+    finally:
+        p.close()

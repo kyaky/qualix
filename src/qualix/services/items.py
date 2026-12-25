@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from contextlib import contextmanager
+from itertools import count
 from typing import Any
 
 from ..constants import ItemType
@@ -401,81 +403,120 @@ def _refresh_subtree(project: Project, item_id: str, root_hier: str) -> None:
             next_ids.append(k["id"])
 
 
+
+_TEMP_ID_SEQ = count(1)
+
+
+@contextmanager
+def _temp_id_set(project: Project, ids: list[Any]):
+    """Connection-local temporary ID table (parameter-limit safe)."""
+    name = f"_qualix_tmp_ids_{next(_TEMP_ID_SEQ)}"
+    conn = project.conn
+    conn.execute(
+        f'CREATE TEMP TABLE "{name}" (id TEXT PRIMARY KEY) WITHOUT ROWID')
+    try:
+        if ids:
+            conn.executemany(
+                f'INSERT OR IGNORE INTO "{name}"(id) VALUES (?)',
+                ((str(v),) for v in ids))
+        yield f'"{name}"'
+    finally:
+        try:
+            conn.execute(f'DROP TABLE IF EXISTS temp."{name}"')
+        except Exception:
+            pass
+
 def _delete_snapshot(project: Project, ids: list[str]) -> list[dict[str, Any]]:
     """Capture every row that deleting *ids* will remove (for undo)."""
-    ph = ",".join("?" for _ in ids)
-    params = list(ids)
-    regions = [r["id"] for r in project.query(
-        f"SELECT id FROM regions WHERE source_id IN ({ph})", params)]
-    attributes = [r["id"] for r in project.query(
-        f"SELECT id FROM attributes WHERE classification_id IN ({ph})", params)]
+    if not ids:
+        return []
     snapshots: list[tuple[str, list[dict[str, Any]]]] = []
 
-    def snap(table: str, where: str, args: list[Any]) -> None:
+    def snap(table: str, where: str) -> None:
         rows = [audit_svc.strip_blob_columns(table, dict(r))
                 for r in project.query(
-                    f"SELECT * FROM {table} WHERE {where}", args)]
+                    f"SELECT * FROM {table} WHERE {where}")]
         if rows:
             snapshots.append((table, rows))
 
-    snap("items", f"id IN ({ph})", params)
-    # Consent links cascade-delete with source items; keeping them in the undo
-    # snapshot preserves consent coverage if the deletion is undone.
-    snap("source_consents", f"source_id IN ({ph})", params)
-    suggestion_ids = [r["id"] for r in project.query(
-        f"SELECT id FROM ai_suggestions WHERE source_id IN ({ph})", params)]
-    snap("ai_suggestions", f"source_id IN ({ph})", params)
-    if suggestion_ids:
-        phs = ",".join("?" for _ in suggestion_ids)
-        snap("ai_grounding_checks", f"suggestion_id IN ({phs})", suggestion_ids)
-    snap("sources", f"item_id IN ({ph})", params)
-    snap("datasets", f"source_id IN ({ph})", params)
-    snap("regions", f"source_id IN ({ph})", params)
-    snap("coding_references", f"source_id IN ({ph}) OR code_id IN ({ph})",
-         params + params)
-    snap("annotations", f"item_id IN ({ph})", params)
-    snap("links", f"from_item_id IN ({ph}) OR to_item_id IN ({ph})",
-         params + params)
-    snap("case_source_links",
-         f"case_id IN ({ph}) OR source_id IN ({ph})", params + params)
-    snap("consent_cases", f"case_id IN ({ph})", params)
-    snap("code_recent", f"code_id IN ({ph})", params)
-    snap("code_favorites", f"code_id IN ({ph})", params)
-    snap("code_shortcuts", f"code_id IN ({ph})", params)
-    snap("attributes", f"classification_id IN ({ph})", params)
-    if attributes:
-        pha = ",".join("?" for _ in attributes)
-        # Options must be restored before attribute_values (option_id FK).
-        snap("attribute_options", f"attribute_id IN ({pha})", attributes)
-        snap("dataset_inferred_options",
-             f"attribute_id IN ({pha})", attributes)
-    snap("classifications_members",
-         f"classification_id IN ({ph}) OR item_id IN ({ph})", params + params)
-    if attributes:
-        pha = ",".join("?" for _ in attributes)
-        snap("attribute_values",
-             f"item_id IN ({ph}) OR attribute_id IN ({pha})", params + attributes)
-    else:
-        snap("attribute_values", f"item_id IN ({ph})", params)
-    # Rows cascade-deleted with a dataset anchor; surviving rows that merely
-    # lose a case/attribute/source FK are handled by _fk_modified_snapshots.
-    snap("dataset_columns", f"dataset_id IN ({ph})", params)
-    snap("dataset_rows", f"dataset_id IN ({ph})", params)
-    snap("sets", f"item_id IN ({ph})", params)
-    snap("set_members", f"set_id IN ({ph}) OR item_id IN ({ph})",
-         params + params)
-    snap("queries", f"item_id IN ({ph})", params)
-    snap("query_results", f"item_id IN ({ph})", params)
-    snap("matrices", f"item_id IN ({ph})", params)
-    snap("framework_matrices", f"item_id IN ({ph})", params)
-    snap("framework_summaries",
-         f"row_item_id IN ({ph}) OR col_item_id IN ({ph})", params + params)
-    snap("framework_summary_links",
-         f"row_item_id IN ({ph}) OR col_item_id IN ({ph}) OR source_id IN ({ph})",
-         params + params + params)
-    snap("models", f"item_id IN ({ph})", params)
-    snap("reports", f"item_id IN ({ph})", params)
-    snap("source_fts", f"item_id IN ({ph})", params)
+    with _temp_id_set(project, ids) as ids_t:
+        regions = [r["id"] for r in project.query(
+            f"SELECT id FROM regions WHERE source_id IN (SELECT id FROM {ids_t})")]
+        attributes = [r["id"] for r in project.query(
+            f"SELECT id FROM attributes WHERE classification_id IN "
+            f"(SELECT id FROM {ids_t})")]
+        suggestion_ids = [r["id"] for r in project.query(
+            f"SELECT id FROM ai_suggestions WHERE source_id IN "
+            f"(SELECT id FROM {ids_t})")]
+        with _temp_id_set(project, attributes) as attrs_t, \
+                _temp_id_set(project, suggestion_ids) as sugg_t:
+            snap("items", f"id IN (SELECT id FROM {ids_t})")
+            # Consent links cascade-delete with source items; keeping them in
+            # the undo snapshot preserves consent coverage if deletion is undone.
+            snap("source_consents",
+                 f"source_id IN (SELECT id FROM {ids_t})")
+            snap("ai_suggestions",
+                 f"source_id IN (SELECT id FROM {ids_t})")
+            snap("ai_grounding_checks",
+                 f"suggestion_id IN (SELECT id FROM {sugg_t})")
+            snap("sources", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("datasets", f"source_id IN (SELECT id FROM {ids_t})")
+            snap("regions", f"source_id IN (SELECT id FROM {ids_t})")
+            snap("coding_references",
+                 f"source_id IN (SELECT id FROM {ids_t}) "
+                 f"OR code_id IN (SELECT id FROM {ids_t})")
+            snap("annotations", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("links",
+                 f"from_item_id IN (SELECT id FROM {ids_t}) "
+                 f"OR to_item_id IN (SELECT id FROM {ids_t})")
+            snap("case_source_links",
+                 f"case_id IN (SELECT id FROM {ids_t}) "
+                 f"OR source_id IN (SELECT id FROM {ids_t})")
+            snap("consent_cases", f"case_id IN (SELECT id FROM {ids_t})")
+            snap("code_recent", f"code_id IN (SELECT id FROM {ids_t})")
+            snap("code_favorites", f"code_id IN (SELECT id FROM {ids_t})")
+            snap("code_shortcuts", f"code_id IN (SELECT id FROM {ids_t})")
+            snap("attributes",
+                 f"classification_id IN (SELECT id FROM {ids_t})")
+            # Options must be restored before attribute_values (option_id FK).
+            snap("attribute_options",
+                 f"attribute_id IN (SELECT id FROM {attrs_t})")
+            snap("dataset_inferred_options",
+                 f"attribute_id IN (SELECT id FROM {attrs_t})")
+            snap("classifications_members",
+                 f"classification_id IN (SELECT id FROM {ids_t}) "
+                 f"OR item_id IN (SELECT id FROM {ids_t})")
+            snap("attribute_values",
+                 f"item_id IN (SELECT id FROM {ids_t}) "
+                 f"OR attribute_id IN (SELECT id FROM {attrs_t})")
+            # Rows and original payloads cascade-delete with a dataset anchor;
+            # surviving rows that merely lose a case/attribute/source FK are
+            # handled by _fk_modified_snapshots.
+            snap("dataset_columns",
+                 f"dataset_id IN (SELECT id FROM {ids_t})")
+            snap("dataset_rows",
+                 f"dataset_id IN (SELECT id FROM {ids_t})")
+            snap("dataset_row_payloads",
+                 f"dataset_id IN (SELECT id FROM {ids_t})")
+            snap("sets", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("set_members",
+                 f"set_id IN (SELECT id FROM {ids_t}) "
+                 f"OR item_id IN (SELECT id FROM {ids_t})")
+            snap("queries", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("query_results", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("matrices", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("framework_matrices",
+                 f"item_id IN (SELECT id FROM {ids_t})")
+            snap("framework_summaries",
+                 f"row_item_id IN (SELECT id FROM {ids_t}) "
+                 f"OR col_item_id IN (SELECT id FROM {ids_t})")
+            snap("framework_summary_links",
+                 f"row_item_id IN (SELECT id FROM {ids_t}) "
+                 f"OR col_item_id IN (SELECT id FROM {ids_t}) "
+                 f"OR source_id IN (SELECT id FROM {ids_t})")
+            snap("models", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("reports", f"item_id IN (SELECT id FROM {ids_t})")
+            snap("source_fts", f"item_id IN (SELECT id FROM {ids_t})")
 
     ops: list[dict[str, Any]] = []
     ai_suggestion_rows: list[dict[str, Any]] | None = None
@@ -485,7 +526,7 @@ def _delete_snapshot(project: Project, ids: list[str]) -> list[dict[str, Any]]:
         if table == "ai_suggestions":
             # Break the circular FK (suggestions <-> coding_references): insert
             # suggestions first with coding_reference_id NULL, then relink after
-            # coding_references have been restored below.
+            # coding_references have been restored.
             ai_suggestion_rows = rows
             rows = [{**r, "coding_reference_id": None} for r in rows]
         ops.append({"op": "insert_rows", "table": table, "rows": rows})
@@ -494,183 +535,182 @@ def _delete_snapshot(project: Project, ids: list[str]) -> list[dict[str, Any]]:
                     "rows": ai_suggestion_rows})
     return ops
 
-
 def _fk_modified_snapshots(project: Project, ids: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Rows outside the deleted subtree that FK ON DELETE SET NULL will alter."""
-    ph = ",".join("?" for _ in ids)
-    region_ids = [r["id"] for r in project.query(
-        f"SELECT id FROM regions WHERE source_id IN ({ph})", ids)]
-    attribute_ids = [r["id"] for r in project.query(
-        f"SELECT id FROM attributes WHERE classification_id IN ({ph})", ids)]
     restore_ops: list[dict[str, Any]] = []
     forward_ops: list[dict[str, Any]] = []
+    if not ids:
+        return restore_ops, forward_ops
+    with _temp_id_set(project, ids) as ids_t:
+        region_ids = [r["id"] for r in project.query(
+            f"SELECT id FROM regions WHERE source_id IN (SELECT id FROM {ids_t})")]
+        attribute_ids = [r["id"] for r in project.query(
+            f"SELECT id FROM attributes WHERE classification_id IN "
+            f"(SELECT id FROM {ids_t})")]
+        with _temp_id_set(project, region_ids) as reg_t, \
+                _temp_id_set(project, attribute_ids) as attrs_t:
+            # Links on external items whose type or region_ref points into the
+            # deleted subtree.
+            link_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM links WHERE (type_item_id IN (SELECT id FROM {ids_t}) "
+                f"OR from_region_id IN (SELECT id FROM {reg_t}) "
+                f"OR to_region_id IN (SELECT id FROM {reg_t})) "
+                f"AND from_item_id NOT IN (SELECT id FROM {ids_t}) "
+                f"AND to_item_id NOT IN (SELECT id FROM {ids_t})")]
+            if link_rows:
+                restore_ops.append({"op": "restore_rows", "table": "links",
+                                    "key": "id", "rows": link_rows})
+                groups: dict[tuple[str, ...], list[str]] = {}
+                for row in link_rows:
+                    fields = []
+                    if row.get("type_item_id") in ids:
+                        fields.append("type_item_id")
+                    if region_ids and row.get("from_region_id") in region_ids:
+                        fields.append("from_region_id")
+                    if region_ids and row.get("to_region_id") in region_ids:
+                        fields.append("to_region_id")
+                    if fields:
+                        groups.setdefault(tuple(fields), []).append(row["id"])
+                for fields, row_ids in groups.items():
+                    forward_ops.append({
+                        "op": "update_rows", "table": "links",
+                        "values": {f: None for f in fields},
+                        "where": {"id": row_ids},
+                    })
 
-    # Links on external items whose type or region_ref points into the deleted subtree.
-    link_parts = [f"type_item_id IN ({ph})"]
-    link_params: list[Any] = list(ids)
-    if region_ids:
-        phr = ",".join("?" for _ in region_ids)
-        link_parts.append(f"from_region_id IN ({phr}) OR to_region_id IN ({phr})")
-        link_params.extend(region_ids + region_ids)
-    link_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM links WHERE ({' OR '.join(link_parts)}) "
-        f"AND from_item_id NOT IN ({ph}) AND to_item_id NOT IN ({ph})",
-        link_params + ids + ids)]
-    if link_rows:
-        restore_ops.append({"op": "restore_rows", "table": "links",
-                            "key": "id", "rows": link_rows})
-        groups: dict[tuple[str, ...], list[str]] = {}
-        for row in link_rows:
-            fields = []
-            if row.get("type_item_id") in ids:
-                fields.append("type_item_id")
-            if region_ids and row.get("from_region_id") in region_ids:
-                fields.append("from_region_id")
-            if region_ids and row.get("to_region_id") in region_ids:
-                fields.append("to_region_id")
-            if fields:
-                groups.setdefault(tuple(fields), []).append(row["id"])
-        for fields, row_ids in groups.items():
-            forward_ops.append({
-                "op": "update_rows", "table": "links",
-                "values": {f: None for f in fields},
-                "where": {"id": row_ids},
-            })
+            ann_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM annotations "
+                f"WHERE region_id IN (SELECT id FROM {reg_t}) "
+                f"AND item_id NOT IN (SELECT id FROM {ids_t})")]
+            if ann_rows:
+                restore_ops.append({"op": "restore_rows", "table": "annotations",
+                                    "key": "id", "rows": ann_rows})
+                forward_ops.append({
+                    "op": "update_rows", "table": "annotations",
+                    "values": {"region_id": None},
+                    "where": {"id": [r["id"] for r in ann_rows]},
+                })
 
-    if region_ids:
-        phr = ",".join("?" for _ in region_ids)
-        ann_rows = [dict(r) for r in project.query(
-            f"SELECT * FROM annotations WHERE region_id IN ({phr}) "
-            f"AND item_id NOT IN ({ph})", region_ids + ids)]
-        if ann_rows:
-            restore_ops.append({"op": "restore_rows", "table": "annotations",
-                                "key": "id", "rows": ann_rows})
-            forward_ops.append({
-                "op": "update_rows", "table": "annotations",
-                "values": {"region_id": None},
-                "where": {"id": [r["id"] for r in ann_rows]},
-            })
-
-    av_conditions = [f"value_item_id IN ({ph})"]
-    av_params: list[Any] = list(ids)
-    if attribute_ids:
-        pha = ",".join("?" for _ in attribute_ids)
-        av_conditions.append(f"attribute_id NOT IN ({pha})")
-        av_params.extend(attribute_ids)
-    av_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM attribute_values WHERE {' AND '.join(av_conditions)} "
-        f"AND item_id NOT IN ({ph})", av_params + ids)]
-    if av_rows:
-        restore_ops.append({"op": "restore_rows", "table": "attribute_values",
-                            "key": "id", "rows": av_rows})
-        forward_ops.append({
-            "op": "update_rows", "table": "attribute_values",
-            "values": {"value_item_id": None},
-            "where": {"id": [r["id"] for r in av_rows]},
-        })
-
-    if attribute_ids:
-        pha = ",".join("?" for _ in attribute_ids)
-        option_ids = [r["id"] for r in project.query(
-            f"SELECT id FROM attribute_options WHERE attribute_id IN ({pha})",
-            attribute_ids)]
-        if option_ids:
-            pho = ",".join("?" for _ in option_ids)
-            av_opt_rows = [dict(r) for r in project.query(
-                f"SELECT * FROM attribute_values WHERE option_id IN ({pho}) "
-                f"AND item_id NOT IN ({ph}) AND attribute_id NOT IN ({pha})",
-                option_ids + ids + attribute_ids)]
-            if av_opt_rows:
-                restore_ops.append({
-                    "op": "restore_rows", "table": "attribute_values",
-                    "key": "id", "rows": av_opt_rows})
+            # Preserve original semantics: value_item_id in deleted items, and
+            # when attribute_ids exist exclude surviving attributes' own rows.
+            if attribute_ids:
+                av_rows = [dict(r) for r in project.query(
+                    f"SELECT * FROM attribute_values "
+                    f"WHERE value_item_id IN (SELECT id FROM {ids_t}) "
+                    f"AND attribute_id NOT IN (SELECT id FROM {attrs_t}) "
+                    f"AND item_id NOT IN (SELECT id FROM {ids_t})")]
+            else:
+                av_rows = [dict(r) for r in project.query(
+                    f"SELECT * FROM attribute_values "
+                    f"WHERE value_item_id IN (SELECT id FROM {ids_t}) "
+                    f"AND item_id NOT IN (SELECT id FROM {ids_t})")]
+            if av_rows:
+                restore_ops.append({"op": "restore_rows", "table": "attribute_values",
+                                    "key": "id", "rows": av_rows})
                 forward_ops.append({
                     "op": "update_rows", "table": "attribute_values",
-                    "values": {"option_id": None},
-                    "where": {"id": [r["id"] for r in av_opt_rows]},
+                    "values": {"value_item_id": None},
+                    "where": {"id": [r["id"] for r in av_rows]},
                 })
-    qr_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM query_results WHERE query_item_id IN ({ph}) "
-        f"AND item_id NOT IN ({ph})", ids + ids)]
-    if qr_rows:
-        restore_ops.append({"op": "restore_rows", "table": "query_results",
-                            "key": "item_id", "rows": qr_rows})
-        forward_ops.append({
-            "op": "update_rows", "table": "query_results",
-            "values": {"query_item_id": None},
-            "where": {"item_id": [r["item_id"] for r in qr_rows]},
-        })
 
-    # AI runs referencing a deleted source are kept with source_id set NULL.
-    run_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM ai_runs WHERE source_id IN ({ph})", ids)]
-    if run_rows:
-        restore_ops.append({"op": "restore_rows", "table": "ai_runs",
-                            "key": "id", "rows": run_rows})
-        forward_ops.append({
-            "op": "update_rows", "table": "ai_runs",
-            "values": {"source_id": None},
-            "where": {"id": [r["id"] for r in run_rows]},
-        })
-
-    # Suggestions on external sources whose code_id points into the deleted subtree.
-    sug_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM ai_suggestions WHERE code_id IN ({ph}) "
-        f"AND source_id NOT IN ({ph})", ids + ids)]
-    if sug_rows:
-        restore_ops.append({"op": "restore_rows", "table": "ai_suggestions",
-                            "key": "id", "rows": sug_rows})
-        forward_ops.append({
-            "op": "update_rows", "table": "ai_suggestions",
-            "values": {"code_id": None},
-            "where": {"id": [r["id"] for r in sug_rows]},
-        })
-
-    # Dataset mappings on surviving datasets whose attribute/generated source
-    # or case row loses its FK target (ON DELETE SET NULL).
-    dcol_conditions = [f"dataset_id NOT IN ({ph})"]
-    dcol_params: list[Any] = list(ids)
-    if attribute_ids:
-        pha = ",".join("?" for _ in attribute_ids)
-        dcol_conditions.append(f"attribute_id IN ({pha})")
-        dcol_params.extend(attribute_ids)
-    dcol_conditions.append(f"source_id IN ({ph})")
-    dcol_params.extend(ids)
-    dcol_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM dataset_columns WHERE "
-        + " OR ".join(f"({c})" for c in dcol_conditions),
-        dcol_params)]
-    if dcol_rows:
-        restore_ops.append({"op": "restore_rows", "table": "dataset_columns",
-                            "key": "id", "rows": dcol_rows})
-        for fld in ("attribute_id", "source_id"):
-            matching = [r for r in dcol_rows if r.get(fld) in
-                        (set(attribute_ids) if fld == "attribute_id" else set(ids))]
-            if matching:
-                forward_ops.append({
-                    "op": "update_rows", "table": "dataset_columns",
-                    "values": {fld: None},
-                    "where": {"id": [r["id"] for r in matching]},
-                })
-    drow_rows = [dict(r) for r in project.query(
-        f"SELECT * FROM dataset_rows WHERE dataset_id NOT IN ({ph}) "
-        f"AND (case_id IN ({ph}) OR source_id IN ({ph}))",
-        ids + ids + ids)]
-    if drow_rows:
-        restore_ops.append({"op": "restore_rows", "table": "dataset_rows",
-                            "key": ("dataset_id", "row_index"),
-                            "rows": drow_rows})
-        for fld in ("case_id", "source_id"):
-            for row in drow_rows:
-                if row.get(fld) in set(ids):
+            option_ids = [r["id"] for r in project.query(
+                f"SELECT id FROM attribute_options "
+                f"WHERE attribute_id IN (SELECT id FROM {attrs_t})")]
+            with _temp_id_set(project, option_ids) as opt_t:
+                av_opt_rows = [dict(r) for r in project.query(
+                    f"SELECT * FROM attribute_values "
+                    f"WHERE option_id IN (SELECT id FROM {opt_t}) "
+                    f"AND item_id NOT IN (SELECT id FROM {ids_t}) "
+                    f"AND attribute_id NOT IN (SELECT id FROM {attrs_t})")]
+                if av_opt_rows:
+                    restore_ops.append({
+                        "op": "restore_rows", "table": "attribute_values",
+                        "key": "id", "rows": av_opt_rows})
                     forward_ops.append({
-                        "op": "update_rows", "table": "dataset_rows",
-                        "values": {fld: None},
-                        "where": {"dataset_id": row["dataset_id"],
-                                  "row_index": row["row_index"]},
+                        "op": "update_rows", "table": "attribute_values",
+                        "values": {"option_id": None},
+                        "where": {"id": [r["id"] for r in av_opt_rows]},
                     })
-    return restore_ops, forward_ops
+            qr_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM query_results "
+                f"WHERE query_item_id IN (SELECT id FROM {ids_t}) "
+                f"AND item_id NOT IN (SELECT id FROM {ids_t})")]
+            if qr_rows:
+                restore_ops.append({"op": "restore_rows", "table": "query_results",
+                                    "key": "item_id", "rows": qr_rows})
+                forward_ops.append({
+                    "op": "update_rows", "table": "query_results",
+                    "values": {"query_item_id": None},
+                    "where": {"item_id": [r["item_id"] for r in qr_rows]},
+                })
 
+            # AI runs referencing a deleted source are kept with source_id NULL.
+            run_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM ai_runs "
+                f"WHERE source_id IN (SELECT id FROM {ids_t})")]
+            if run_rows:
+                restore_ops.append({"op": "restore_rows", "table": "ai_runs",
+                                    "key": "id", "rows": run_rows})
+                forward_ops.append({
+                    "op": "update_rows", "table": "ai_runs",
+                    "values": {"source_id": None},
+                    "where": {"id": [r["id"] for r in run_rows]},
+                })
+
+            # Suggestions on external sources whose code_id points into the
+            # deleted subtree.
+            sug_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM ai_suggestions "
+                f"WHERE code_id IN (SELECT id FROM {ids_t}) "
+                f"AND source_id NOT IN (SELECT id FROM {ids_t})")]
+            if sug_rows:
+                restore_ops.append({"op": "restore_rows", "table": "ai_suggestions",
+                                    "key": "id", "rows": sug_rows})
+                forward_ops.append({
+                    "op": "update_rows", "table": "ai_suggestions",
+                    "values": {"code_id": None},
+                    "where": {"id": [r["id"] for r in sug_rows]},
+                })
+
+            # Dataset mappings on surviving datasets whose attribute/generated
+            # source or case row loses its FK target (ON DELETE SET NULL).
+            dcol_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM dataset_columns "
+                f"WHERE dataset_id NOT IN (SELECT id FROM {ids_t}) "
+                f"AND (attribute_id IN (SELECT id FROM {attrs_t}) "
+                f"OR source_id IN (SELECT id FROM {ids_t}))")]
+            if dcol_rows:
+                restore_ops.append({"op": "restore_rows", "table": "dataset_columns",
+                                    "key": "id", "rows": dcol_rows})
+                for fld in ("attribute_id", "source_id"):
+                    matching = [r for r in dcol_rows if r.get(fld) in
+                                (set(attribute_ids) if fld == "attribute_id"
+                                 else set(ids))]
+                    if matching:
+                        forward_ops.append({
+                            "op": "update_rows", "table": "dataset_columns",
+                            "values": {fld: None},
+                            "where": {"id": [r["id"] for r in matching]},
+                        })
+            drow_rows = [dict(r) for r in project.query(
+                f"SELECT * FROM dataset_rows "
+                f"WHERE dataset_id NOT IN (SELECT id FROM {ids_t}) "
+                f"AND (case_id IN (SELECT id FROM {ids_t}) "
+                f"OR source_id IN (SELECT id FROM {ids_t}))")]
+            if drow_rows:
+                restore_ops.append({"op": "restore_rows", "table": "dataset_rows",
+                                    "key": ("dataset_id", "row_index"),
+                                    "rows": drow_rows})
+                for fld in ("case_id", "source_id"):
+                    for row in drow_rows:
+                        if row.get(fld) in set(ids):
+                            forward_ops.append({
+                                "op": "update_rows", "table": "dataset_rows",
+                                "values": {fld: None},
+                                "where": {"dataset_id": row["dataset_id"],
+                                          "row_index": row["row_index"]},
+                            })
+    return restore_ops, forward_ops
 
 def _archive_dataset_provenance(project: Project, ids: list[str],
                                 now: str) -> None:

@@ -376,6 +376,10 @@ export default function App() {
     sourceId: string; start: number; end: number; nonce: number;
   } | null>(null);
   const codingOpenSeq = useRef(0);
+  const [casesOpenRequest, setCasesOpenRequest] = useState<{
+    caseId: string; nonce: number;
+  } | null>(null);
+  const casesOpenSeq = useRef(0);
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [auditStats, setAuditStats] = useState<AuditStats | null>(null);
   const [auditFilters, setAuditFilters] = useState({ ...EMPTY_AUDIT_FILTERS });
@@ -1010,7 +1014,8 @@ export default function App() {
     setTab("coding");
   };
 
-  const openDatasetCase = (_caseId: string) => {
+  const openDatasetCase = (caseId: string) => {
+    setCasesOpenRequest({ caseId, nonce: ++casesOpenSeq.current });
     setTab("cases");
   };
 
@@ -1905,6 +1910,7 @@ export default function App() {
           {project && (
             <div hidden={tab !== "cases"}>
               <CasesPanel sources={sources} busy={busy}
+                openRequest={casesOpenRequest}
                 privacyRevision={project.privacy_revision ?? 0}
                 knownPrivacyRevision={Math.max(
                   project.privacy_revision ?? 0, observedPrivacyRevision)}
