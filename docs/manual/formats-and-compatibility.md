@@ -64,12 +64,16 @@ and sentiment selections, extension-preserved case-target and whole-column
 references); the official sample round-trips all 6,318 references. Typed
 attributes map from native `DataType` codes and fall back to text when native
 sentinel values are present. Opening a dataset anchor in the Sources workspace
-shows the **dataset grid** (server-paginated rows/columns, masked previews,
-per-cell reference counts, cell-to-response navigation and Open in Coding).
+shows the **dataset grid** (server-paginated rows and columns with original
+ordinals, masked previews, per-cell reference counts, cell-to-response
+navigation, Open in Coding, and view restoration within the same privacy
+revision). `dataset provenance <source-id>` reports attribute provenance
+coverage; `dataset repair-provenance <source-id>` is a dry-run and
+`--apply` only links live attribute values that the import journal proves came
+from the payload.
 
 Known limits after import: explicit select-domain options are not created
-automatically, there is no dedicated dataset grid view yet (rows open as
-response sources with cell highlights), queries/matrices are stored as
+automatically, queries/matrices are stored as
 metadata/raw XML (not executable), media blobs are not extracted,
 password-protected projects are not handled, and `.nvp15`/older versions are
 unverified. Details and roadmap:

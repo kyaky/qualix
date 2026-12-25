@@ -37,7 +37,7 @@ python -m qualix.cli --project study.qlx import-survey survey.csv --plan plan.js
 python -m qualix.cli --project study.qlx import-survey survey.csv --plan @plan.json --sheet Responses --into Data
 ```
 
-布局：**每位受访者一份资料**（`per_response`）、**每个问题一份资料**（`per_question`）或 **一个数据集文档**（`single`）。列会被归类为 *可编码回答*（Codable response，成为资料文本）或 *分类属性*（Classifying attribute，类型化；选择属性可以声明选项）。`dataset list` / `dataset show <source-id>` 用于检查导入的行。数据集行可以被编码（`case code ... --row N [--col M]` 或通过 UI），并且行/单元格引用会保留其案例上下文。
+布局：**每位受访者一份资料**（`per_response`）、**每个问题一份资料**（`per_question`）或 **一个数据集文档**（`single`）。列会被归类为 *可编码回答*（Codable response，成为资料文本）或 *分类属性*（Classifying attribute，类型化；选择属性可以声明选项）。`dataset list` / `dataset show <source-id>` 用于检查导入的行。`dataset provenance [<source-id>]` 报告属性 provenance 覆盖情况，`dataset repair-provenance <source-id>`（可选 `--apply`）只会关联导入 journal 证明确实来自数据集载荷的活跃属性值。数据集行可以被编码（`case code ... --row N [--col M]` 或通过 UI），并且行/单元格引用会保留其案例上下文。
 
 ## CLI 参考
 

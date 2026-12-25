@@ -240,8 +240,11 @@ P0 (real-project usability):
 1. **Survey datasets**: core pipeline is complete (complete row export,
    per-response sources, cell regions, dataset tables, case binding, reference
    mapping, row payloads, withdrawal purge, QDPX projection, reader highlights).
-   Remaining: explicit select-domain options policy, a dedicated dataset grid/
-   navigation UI, UTF-16 offset validation and other version samples.
+   The Sources workspace includes a privacy-aware dataset grid with row and
+   column pagination, return-state preservation, cell navigation and
+   evidence-only provenance diagnostics/repair. Remaining: explicit
+   select-domain options policy, UTF-16 offset validation and other version
+   samples.
 2. **Mac `.nvpx`**: SQL Anywhere reading. A default-disabled adapter skeleton
    exists (section 8); runtime, credentials, connection isolation, extraction
    timeout and fidelity still need validation on a real Mac project. Until

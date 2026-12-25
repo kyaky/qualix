@@ -2189,11 +2189,16 @@ async def api_dataset_grid(proj: Project, request: Request, app: WebApp):
     try:
         limit = int(request.query_params.get("limit", "50"))
         offset = int(request.query_params.get("offset", "0"))
+        column_offset = int(request.query_params.get("column_offset", "0"))
+        raw_col_limit = request.query_params.get("column_limit")
+        column_limit = int(raw_col_limit) if raw_col_limit not in (None, "") else None
     except ValueError as exc:
-        raise ValueError("limit and offset must be integers") from exc
+        raise ValueError(
+            "limit, offset, column_offset and column_limit must be integers") from exc
     with _read_snapshot(proj):
         data = datasets_svc.dataset_grid(
-            proj, source_id, limit=limit, offset=offset)
+            proj, source_id, limit=limit, offset=offset,
+            column_offset=column_offset, column_limit=column_limit)
         data["privacy_revision"] = logbook_svc.privacy_revision(proj)
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 

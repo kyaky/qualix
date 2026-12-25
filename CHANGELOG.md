@@ -74,7 +74,22 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   undo/redo timings, byte-exact journal sizes and baseline/import/undo/redo
   fingerprints.
 - Dataset grid case links now preselect the target case in the Cases
-  workspace (one-shot request; consumed once and cleared on missing targets).
+  workspace (one-shot request; consumed once and cleared on missing targets,
+  respects unsaved-attribute draft protection, and cancels on navigation or
+  privacy invalidation).
+- Dataset grid follow-ons (Codex Wave 5): optional `column_offset` and
+  `column_limit` query parameters return `total_columns`, `column_offset`,
+  `column_limit` and `has_more_columns`, preserve original ordinals and keep
+  full-width payload validation; the React grid pages columns, preserves row
+  page, column page, horizontal scroll and focused cell when returning within
+  the same privacy revision, and keeps the sticky row header.
+- Dataset provenance diagnostics and evidence-only repair (Codex Wave 5):
+  `dataset provenance [<source-id>]` reports tracked/total rows, matched rows,
+  expected/verified links, ambiguous and repairable values; `dataset
+  repair-provenance <source-id>` is a dry-run by default and `--apply` inserts
+  only links whose live attribute values are proven by the import journal,
+  records `dataset.provenance_repaired` in the audit chain and touches the
+  project.
 - Bilingual documentation: English remains canonical and a Simplified Chinese
   mirror is available at `docs/zh/` (README, native-format notes, user manual)
   with language switches on every page.

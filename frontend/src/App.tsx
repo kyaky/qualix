@@ -36,7 +36,7 @@ import CodebookPanel from "./CodebookPanel";
 import LogbookPanel from "./LogbookPanel";
 import PromptChatPanel from "./PromptChatPanel";
 import PrivacyPanel from "./PrivacyPanel";
-import DatasetPanel from "./DatasetPanel";
+import DatasetPanel, { type DatasetGridViewState } from "./DatasetPanel";
 import SurveyImportWizard from "./SurveyImportWizard";
 import { Modal, ConfirmDialog, PromptDialog } from "./components/Modal";
 import { visibleModalOpen } from "./modalOpen";
@@ -556,6 +556,7 @@ export default function App() {
   const savedQueriesSeqRef = useRef(0);
   const privacyWatermarkRef = useRef(0);
   const privacyGenerationRef = useRef(0);
+  const gridViewRef = useRef<Map<string, DatasetGridViewState>>(new Map());
 
   const invalidatePrivacyRequests = useCallback((keepRefresh = false) => {
     // Invalidate in-flight project/refresh, source detail, search, saved
@@ -568,6 +569,9 @@ export default function App() {
     savedQuerySeqRef.current += 1;
     savedQueriesSeqRef.current += 1;
     auditSeqRef.current += 1;
+    gridViewRef.current.clear();
+    setCodingOpenRequest(null);
+    setCasesOpenRequest(null);
     setError(null);
     setSources([]);
     setCodes([]);
@@ -1018,6 +1022,11 @@ export default function App() {
     setCasesOpenRequest({ caseId, nonce: ++casesOpenSeq.current });
     setTab("cases");
   };
+
+  useEffect(() => {
+    if (tab !== "cases") setCasesOpenRequest(null);
+    if (tab !== "coding") setCodingOpenRequest(null);
+  }, [tab]);
 
   const onSelectText = () => {
     const full = activeSource?.source.plain_text || "";
@@ -1545,6 +1554,7 @@ export default function App() {
         setConfirmDialog(null);
         void run(async () => {
           await apiV1.deleteItem(id);
+          gridViewRef.current.delete(id);
           setActiveSource(null);
           setSearchFocus(null);
           await fetchProject();
@@ -1910,6 +1920,7 @@ export default function App() {
           {project && (
             <div hidden={tab !== "cases"}>
               <CasesPanel sources={sources} busy={busy}
+                active={tab === "cases"}
                 openRequest={casesOpenRequest}
                 privacyRevision={project.privacy_revision ?? 0}
                 knownPrivacyRevision={Math.max(
@@ -2263,6 +2274,19 @@ export default function App() {
                         sourceId={activeSource.source.item_id}
                         privacyRevision={Math.max(project?.privacy_revision ?? 0, observedPrivacyRevision)}
                         refreshKey={refreshToken}
+                        initialView={(() => {
+                          const view = gridViewRef.current.get(activeSource.source.item_id);
+                          const rev = Math.max(project?.privacy_revision ?? 0, observedPrivacyRevision);
+                          return view && view.privacyRevision === rev ? view : null;
+                        })()}
+                        onViewStateChange={(view) => {
+                          const rev = Math.max(project?.privacy_revision ?? 0, observedPrivacyRevision);
+                          if (view.privacyRevision === rev) {
+                            gridViewRef.current.set(activeSource.source.item_id, view);
+                          } else {
+                            gridViewRef.current.delete(activeSource.source.item_id);
+                          }
+                        }}
                         onOpenResponse={openDatasetCell}
                         onOpenInCoding={openDatasetCellInCoding}
                         onOpenCase={openDatasetCase}

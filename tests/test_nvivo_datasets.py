@@ -666,6 +666,30 @@ def test_dataset_grid_api_is_no_store_and_paginated(tmp_path):
     assert [row["row_index"] for row in r2.json()["rows"]] == [1]
     assert client.get(f"/api/v1/datasets/{anchor}/grid?limit=500").status_code == 400
 
+    # Column pagination preserves original ordinals and reports totals.
+    full = client.get(f"/api/v1/datasets/{anchor}/grid").json()
+    total_cols = full["total_columns"]
+    assert total_cols >= 2 and full["has_more_columns"] is False
+    c0 = client.get(
+        f"/api/v1/datasets/{anchor}/grid?column_offset=0&column_limit=1").json()
+    assert len(c0["columns"]) == 1 and c0["has_more_columns"] is True
+    assert c0["total_columns"] == total_cols
+    assert c0["columns"][0]["ordinal"] == full["columns"][0]["ordinal"]
+    assert [c["ordinal"] for c in c0["rows"][0]["cells"]] == [c0["columns"][0]["ordinal"]]
+    c1 = client.get(
+        f"/api/v1/datasets/{anchor}/grid?column_offset=1&column_limit=1").json()
+    assert c1["has_more_columns"] is (total_cols > 2)
+    assert c1["columns"][0]["ordinal"] == full["columns"][1]["ordinal"]
+    assert [c["ordinal"] for c in c1["rows"][0]["cells"]] == [c1["columns"][0]["ordinal"]]
+    # Invalid column parameters are rejected, not coerced.
+    for query in ("column_offset=-1", "column_offset=2147483648",
+                  "column_limit=0", "column_limit=201",
+                  "column_offset=x", "column_limit=x"):
+        assert client.get(
+            f"/api/v1/datasets/{anchor}/grid?{query}").status_code == 400, query
+    assert client.get(
+        f"/api/v1/datasets/{anchor}/grid?column_limit=").status_code == 200
+
 def test_dataset_grid_rejects_inconsistent_row_mapping_under_other_consent(tmp_path):
     from qualix.services import datasets as datasets_svc, privacy
     p = Project.create(tmp_path / "grid-consent-owner.qlx", "Grid owner")
@@ -798,5 +822,48 @@ def test_legacy_delete_replay_augmentation_keeps_payloads_once(tmp_path):
         aug2, changed2 = audit._augment_opposite_for_item_deletes(
             p, applying, aug)
         assert changed2 is False
+    finally:
+        p.close()
+
+
+def test_dataset_provenance_diagnostics_and_evidence_only_repair(tmp_path):
+    from qualix.services import audit
+    p = Project.create(tmp_path / "provenance.qlx", "Provenance")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        p.execute("DELETE FROM dataset_row_attributes WHERE dataset_id = ?", (anchor,))
+        diag = datasets.diagnose_dataset_provenance(p, anchor)["datasets"][0]
+        assert diag["status"] == "incomplete"
+        assert diag["tracked"] is True
+        assert diag["total_rows"] == 2 and diag["matched_rows"] == 2
+        assert diag["expected_value_links"] == 2
+        assert diag["verified_value_links"] == 0
+        assert diag["repairable_values"] == 2
+        assert diag["ambiguous_values"] == 0
+        dry = datasets.repair_dataset_provenance(p, anchor)
+        assert dry["applied"] is False and dry["would_insert"] == 2
+        assert p.scalar("SELECT COUNT(*) FROM dataset_row_attributes") == 0
+        repaired = datasets.repair_dataset_provenance(p, anchor, apply=True)
+        assert repaired["applied"] is True and repaired["inserted"] == 2
+        assert repaired["status"] == "complete"
+        assert repaired["verified_value_links"] == 2
+        assert p.scalar("SELECT COUNT(*) FROM dataset_row_attributes") == 2
+        assert audit.verify_chain(p)["ok"]
+        # A subsequently edited attribute value no longer matches the native
+        # snapshot text and must never be claimed by matching alone.
+        p.execute("DELETE FROM dataset_row_attributes WHERE dataset_id = ?", (anchor,))
+        case_a = _guid(10)
+        p.execute("UPDATE attribute_values SET value_text = '99', "
+                  "value_number = 99 WHERE item_id = ?", (case_a,))
+        diag2 = datasets.diagnose_dataset_provenance(p, anchor)["datasets"][0]
+        assert diag2["repairable_values"] == 1
+        rep2 = datasets.repair_dataset_provenance(p, anchor, apply=True)
+        assert rep2["inserted"] == 1
+        linked_cases = {r["item_id"] for r in p.query(
+            "SELECT av.item_id FROM dataset_row_attributes dra "
+            "JOIN attribute_values av ON av.id = dra.value_id")}
+        assert linked_cases == {_guid(11)}
+        assert p.self_check()["ok"] is True
     finally:
         p.close()

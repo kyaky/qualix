@@ -298,12 +298,16 @@ def import_survey_cmd(
 
 @app.command("dataset")
 def dataset_cmd(
-    action: str = typer.Argument(..., help="show | list"),
+    action: str = typer.Argument(
+        ..., help="show | list | provenance | repair-provenance"),
     source_id: Optional[str] = typer.Argument(None, help="dataset source item id"),
     limit: int = typer.Option(100, "--limit"),
     offset: int = typer.Option(0, "--offset"),
+    apply: bool = typer.Option(
+        False, "--apply",
+        help="apply evidence-only provenance repair (repair-provenance only; dry-run by default)"),
 ):
-    """Inspect imported survey dataset mappings."""
+    """Inspect imported survey dataset mappings and provenance coverage."""
     p = _open()
     try:
         if action == "list":
@@ -317,8 +321,18 @@ def dataset_cmd(
                 raise ValueError("dataset show requires a dataset source id")
             _out(datasets_svc.get_dataset(
                 p, source_id, limit=limit, offset=offset))
+        elif action == "provenance":
+            _out(datasets_svc.diagnose_dataset_provenance(p, source_id))
+        elif action == "repair-provenance":
+            if not source_id:
+                raise ValueError(
+                    "dataset repair-provenance requires a dataset source id")
+            _out(datasets_svc.repair_dataset_provenance(
+                p, source_id, apply=apply))
         else:
-            raise ValueError("action must be 'show' or 'list'")
+            raise ValueError(
+                "action must be 'show', 'list', 'provenance' or "
+                "'repair-provenance'")
     except (ValueError, OSError, KeyError, ConflictError,
             sqlite3.DatabaseError) as exc:
         _fail(exc)

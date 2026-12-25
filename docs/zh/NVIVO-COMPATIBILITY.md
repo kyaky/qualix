@@ -79,7 +79,7 @@
 ## 5. 已知差距 / “完美支持”下一步路线
 
 P0（影响真实项目可用性）：
-1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）、行级原始值快照与撤回清理、QDPX cell 投影、阅读器高亮。剩余：显式 select 域 options 策略、专用 dataset grid/导航 UI、UTF-16 偏移与其他版本样本验证。
+1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）、行级原始值快照与撤回清理、QDPX cell 投影、阅读器高亮。Sources 工作区已提供注重隐私的数据集网格（行/列分页、返回状态保留、单元格导航、基于证据的 provenance 诊断/修复）。剩余：显式 select 域 options 策略、UTF-16 偏移与其他版本样本验证。
 2. **Mac `.nvpx`**：SQL Anywhere 读取。当前已提供默认关闭的适配器骨架（见第 8 节）；真实 Mac 项目上仍需完成运行时、凭据、连接隔离、抽取超时与保真度验证，未验证前建议导出 QDPX/QDC 或在 Windows 转换。
 3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Object` 原始媒体字节按需提取（PDF/音视频/图片），避免仅 plain text。
 4. **类型化属性**：已实现基础映射（ExtendedItem DataType → text/integer/number/date/boolean，`value_number/value_date/value_bool`），并对包含 native 哨兵值（Unassigned/Not Applicable）的属性保守回退 text；剩余：显式 options 域、更多版本 DataType 样本验证、QDPX/报表对 typed value 的完整覆盖。

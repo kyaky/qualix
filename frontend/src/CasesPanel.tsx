@@ -19,6 +19,7 @@ import {
 interface Props {
   sources: SourceRow[];
   busy: boolean;
+  active?: boolean;
   openRequest?: { caseId: string; nonce: number } | null;
   privacyRevision: number;
   knownPrivacyRevision: number;
@@ -160,7 +161,7 @@ function aliasOf(item: CaseItemRow): string {
   return "";
 }
 
-export default function CasesPanel({ sources, busy, openRequest = null, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
+export default function CasesPanel({ sources, busy, active = true, openRequest = null, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
   const [data, setData] = useState<CasesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -322,13 +323,8 @@ export default function CasesPanel({ sources, busy, openRequest = null, privacyR
 
   const appliedOpenNonceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!openRequest || appliedOpenNonceRef.current === openRequest.nonce) return;
-    if (!data) return;
-    if (!data.cases.some((c) => c.item.id === openRequest.caseId)) return;
-    appliedOpenNonceRef.current = openRequest.nonce;
-    setSearch("");
-    setSelectedId(openRequest.caseId);
-  }, [openRequest, data]);
+    if (!active) setPendingCaseId(null);
+  }, [active]);
 
   useEffect(() => {
     const epochChanged = prevEpochRef.current !== privacyEpoch;
@@ -800,6 +796,17 @@ export default function CasesPanel({ sources, busy, openRequest = null, privacyR
     if (hasCaseDrafts()) setPendingCaseId(id);
     else setSelectedId(id);
   };
+
+  useEffect(() => {
+    if (!active || !openRequest || appliedOpenNonceRef.current === openRequest.nonce) return;
+    if (!data) return;
+    appliedOpenNonceRef.current = openRequest.nonce;
+    if (!data.cases.some((c) => c.item.id === openRequest.caseId)) return;
+    setSearch("");
+    requestSelectCase(openRequest.caseId);
+    // requestSelectCase intentionally closes over current draft state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, openRequest, data]);
 
   return (
     <div className="page">

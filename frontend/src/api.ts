@@ -827,6 +827,10 @@ export interface DatasetGrid {
   limit: number;
   offset: number;
   has_more: boolean;
+  total_columns: number;
+  column_offset: number;
+  column_limit: number | null;
+  has_more_columns: boolean;
 }
 
 export interface CoderRow {
@@ -2169,10 +2173,18 @@ export const apiV1 = {
     api<Record<string, unknown>>(
       `/datasets/${encodeURIComponent(sourceId)}?limit=${limit}&offset=${offset}`,
     ),
-  datasetGrid: (sourceId: string, limit = 50, offset = 0) =>
-    api<DatasetGrid>(
-      `/datasets/${encodeURIComponent(sourceId)}/grid?limit=${limit}&offset=${offset}`,
-    ),
+  datasetGrid: (
+    sourceId: string, limit = 50, offset = 0,
+    columnOffset = 0, columnLimit: number | null = null,
+  ) => {
+    const qs = new URLSearchParams({
+      limit: String(limit), offset: String(offset),
+      column_offset: String(columnOffset),
+    });
+    if (columnLimit !== null) qs.set("column_limit", String(columnLimit));
+    return api<DatasetGrid>(
+      `/datasets/${encodeURIComponent(sourceId)}/grid?${qs.toString()}`);
+  },
   logbook: (filters?: { search?: string; tag?: string; link?: string; kind?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams();
     if (filters?.search) qs.set("search", filters.search);

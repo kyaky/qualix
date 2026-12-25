@@ -1409,7 +1409,9 @@ def _grid_scalar(value: Any) -> bool:
 
 
 def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
-                 offset: int = 0, now: str | None = None) -> dict[str, Any]:
+                 offset: int = 0, column_offset: int = 0,
+                 column_limit: int | None = None,
+                 now: str | None = None) -> dict[str, Any]:
     """Privacy-aware page projection for the trusted local dataset workspace.
 
     Never returns ``values_json`` arrays, native row identifiers or raw source
@@ -1428,10 +1430,19 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
         raise ValueError("limit must be between 1 and 200")
     if offset < 0 or offset > 2_147_483_647:
         raise ValueError("offset out of supported range")
+    column_offset = int(column_offset)
+    if column_offset < 0 or column_offset > 2_147_483_647:
+        raise ValueError("column_offset out of supported range")
+    if column_limit is not None:
+        column_limit = int(column_limit)
+        if column_limit < 1 or column_limit > 200:
+            raise ValueError("column_limit must be between 1 and 200")
     base = {
         "source_id": source_id, "layout": dataset["layout"],
         "supported": False, "columns": [], "rows": [],
         "total_rows": 0, "limit": limit, "offset": offset, "has_more": False,
+        "total_columns": 0, "column_offset": column_offset,
+        "column_limit": column_limit, "has_more_columns": False,
     }
     if dataset["layout"] != "per_response":
         return base
@@ -1444,6 +1455,12 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
         base["supported"] = True
         return base
     max_ordinal = max(int(c["ordinal"]) for c in columns)
+    total_columns = len(columns)
+    if column_limit is not None:
+        shown_columns = columns[column_offset:column_offset + column_limit]
+    else:
+        shown_columns = columns[column_offset:]
+    has_more_columns = column_offset + len(shown_columns) < total_columns
     id_col = dataset.get("id_column")
     whole_counts = {
         int(r["start_z"]): int(r["n"]) for r in project.query(
@@ -1613,7 +1630,7 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
             "consented", "not_recorded")
         payload = payloads.get(row_index) if consistent else None
         row_cells: list[dict[str, Any]] = []
-        for c in columns:
+        for c in shown_columns:
             ordinal = int(c["ordinal"])
             cell: dict[str, Any] = {
                 "ordinal": ordinal, "state": "unavailable",
@@ -1679,10 +1696,197 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
         "question_text": c["question_text"],
         "is_identifier": bool(id_col is not None and int(c["ordinal"]) == int(id_col)),
         "whole_column_refs": whole_counts.get(int(c["ordinal"]), 0),
-    } for c in columns]
+    } for c in shown_columns]
     return {
         "source_id": source_id, "layout": dataset["layout"],
         "supported": True, "columns": out_cols, "rows": out_rows,
         "total_rows": total_rows, "limit": limit, "offset": offset,
         "has_more": offset + len(out_rows) < total_rows,
+        "total_columns": total_columns, "column_offset": column_offset,
+        "column_limit": column_limit, "has_more_columns": has_more_columns,
     }
+
+
+# -- native dataset provenance diagnostics / evidence-only repair ----------
+
+def _journal_imported_attribute_rows(project: Project) -> dict[str, dict[str, Any]]:
+    """Attribute_value rows inserted by legacy.import journal commands."""
+    out: dict[str, dict[str, Any]] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("table") == "attribute_values" and \
+                    node.get("op") in ("insert_rows", "restore_rows"):
+                for row in node.get("rows") or []:
+                    if isinstance(row, dict) and row.get("id"):
+                        out[str(row["id"])] = row
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    try:
+        rows = project.query(
+            "SELECT forward FROM command_journal "
+            "WHERE command_type = 'legacy.import'")
+    except sqlite3.DatabaseError:
+        return out
+    for jr in rows:
+        try:
+            walk(json.loads(jr["forward"] or "{}"))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _provenance_plan(project: Project, dataset_id: str) -> tuple[dict[str, Any], list[tuple[str, int, str, str]]]:
+    row = project.query_one(
+        "SELECT * FROM datasets WHERE source_id = ?", (dataset_id,))
+    if row is None:
+        raise KeyError(f"dataset not found: {dataset_id}")
+    tracked = bool(project.scalar(
+        "SELECT 1 FROM dataset_value_tracking WHERE dataset_id = ?",
+        (dataset_id,)))
+    rows = [dict(r) for r in project.query(
+        "SELECT row_index, case_id FROM dataset_rows WHERE dataset_id = ? "
+        "ORDER BY row_index", (dataset_id,))]
+    cols = [dict(c) for c in project.query(
+        "SELECT ordinal, attribute_id FROM dataset_columns "
+        "WHERE dataset_id = ? AND role = 'classifying' "
+        "AND attribute_id IS NOT NULL ORDER BY ordinal", (dataset_id,))]
+    payloads: dict[int, list[Any] | None] = {}
+    for r in project.query(
+            "SELECT row_index, values_json FROM dataset_row_payloads "
+            "WHERE dataset_id = ?", (dataset_id,)):
+        try:
+            parsed = json.loads(r["values_json"] or "null")
+        except (TypeError, ValueError):
+            parsed = None
+        payloads[int(r["row_index"])] = parsed if isinstance(parsed, list) else None
+    links = [dict(r) for r in project.query(
+        "SELECT row_index, attribute_id, value_id FROM dataset_row_attributes "
+        "WHERE dataset_id = ?", (dataset_id,))]
+    linked = {(int(r["row_index"]), str(r["attribute_id"])): set()
+              for r in links}
+    for r in links:
+        linked.setdefault((int(r["row_index"]), str(r["attribute_id"])),
+                          set()).add(str(r["value_id"]))
+    matched_rows = sum(1 for r in rows if r.get("case_id"))
+    expected = matched_rows * len(cols)
+    verified = len({(int(r["row_index"]), str(r["attribute_id"]), str(r["value_id"]))
+                    for r in links})
+    journal_rows = _journal_imported_attribute_rows(project)
+    live_vals = {r["id"]: dict(r) for r in project.query(
+        "SELECT id, item_id, attribute_id, value_text, value_number, "
+        "value_date, value_bool FROM attribute_values")}
+    # Index live values by (item, attr) for candidate lookup.
+    by_item_attr: dict[tuple[str, str], list[str]] = {}
+    for vid, vr in live_vals.items():
+        if vr["item_id"] and vr["attribute_id"]:
+            by_item_attr.setdefault(
+                (str(vr["item_id"]), str(vr["attribute_id"])), []).append(vid)
+    repairs: list[tuple[str, int, str, str]] = []
+    ambiguous = 0
+    for r in rows:
+        ri = int(r["row_index"])
+        case_id = r.get("case_id")
+        payload = payloads.get(ri)
+        if not isinstance(case_id, str) or not case_id:
+            continue
+        for c in cols:
+            ordinal = int(c["ordinal"])
+            attr_id = str(c["attribute_id"])
+            existing = linked.get((ri, attr_id), set())
+            if existing:
+                continue
+            if payload is None or ordinal >= len(payload):
+                continue
+            raw = payload[ordinal]
+            if raw is None or isinstance(raw, (dict, list)):
+                continue
+            want = str(raw)
+            candidates: list[str] = []
+            for vid in by_item_attr.get((case_id, attr_id), []):
+                vr = live_vals[vid]
+                jr = journal_rows.get(vid)
+                if jr is None:
+                    continue
+                if str(vr.get("value_text") or "") != want:
+                    continue
+                if str(jr.get("item_id") or "") != case_id:
+                    continue
+                if str(jr.get("attribute_id") or "") != attr_id:
+                    continue
+                if str(jr.get("value_text") or "") != want:
+                    continue
+                candidates.append(vid)
+            if len(candidates) == 1:
+                repairs.append((dataset_id, ri, attr_id, candidates[0]))
+            elif len(candidates) > 1:
+                ambiguous += 1
+    if not tracked and verified == 0:
+        status = "untracked"
+    elif expected == 0 or verified >= expected:
+        status = "complete"
+    elif verified == 0:
+        status = "incomplete"
+    else:
+        status = "partial"
+    diag = {
+        "dataset_id": dataset_id,
+        "status": status,
+        "tracked": tracked,
+        "total_rows": len(rows),
+        "matched_rows": matched_rows,
+        "expected_value_links": expected,
+        "verified_value_links": verified,
+        "ambiguous_values": ambiguous,
+        "repairable_values": len(repairs),
+        "payloads": sum(1 for v in payloads.values() if v is not None),
+    }
+    return diag, repairs
+
+
+def diagnose_dataset_provenance(project: Project,
+                                dataset_id: str | None = None) -> dict[str, Any]:
+    """Read-only report on dataset_row_attributes provenance coverage."""
+    if dataset_id:
+        diag, _repairs = _provenance_plan(project, dataset_id)
+        return {"datasets": [diag]}
+    out = []
+    for r in project.query(
+            "SELECT source_id FROM datasets ORDER BY source_id"):
+        diag, _repairs = _provenance_plan(project, r["source_id"])
+        out.append(diag)
+    return {"datasets": out}
+
+
+def repair_dataset_provenance(project: Project, dataset_id: str, *,
+                              apply: bool = False) -> dict[str, Any]:
+    """Evidence-only repair: link values proven by legacy.import journal rows.
+
+    Never reconstructs ownership from matching display names or equal current
+    values alone; dry-run by default (``apply=False`` records nothing).
+    """
+    diag, repairs = _provenance_plan(project, dataset_id)
+    if not apply:
+        return {"applied": False, "would_insert": len(repairs), **diag}
+    if not repairs:
+        return {"applied": True, "inserted": 0, **diag}
+    if project.readonly:
+        raise PermissionError("project is opened read-only")
+    from . import audit as audit_svc
+    now = utcnow()
+    with project.transaction():
+        for ds_id, row_index, attr_id, value_id in repairs:
+            project.execute(
+                "INSERT OR IGNORE INTO dataset_row_attributes"
+                "(dataset_id, row_index, attribute_id, value_id) "
+                "VALUES (?,?,?,?)", (ds_id, row_index, attr_id, value_id))
+        audit_svc.record_event(
+            project, "dataset.provenance_repaired", item_id=dataset_id,
+            detail={"inserted": len(repairs)})
+        project.touch()
+    after, _remaining = _provenance_plan(project, dataset_id)
+    return {"applied": True, "inserted": len(repairs), **after}

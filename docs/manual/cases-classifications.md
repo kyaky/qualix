@@ -69,7 +69,10 @@ Layouts: **one source per respondent** (`per_response`), **one source per
 question** (`per_question`) or **one dataset document** (`single`). Columns are
 classified as *Codable response* (becomes source text) or *Classifying
 attribute* (typed; select attributes can declare choices). `dataset list` /
-`dataset show <source-id>` inspect imported rows. Dataset rows can be coded
+`dataset show <source-id>` inspect imported rows. `dataset provenance [<source-id>]`
+reports attribute provenance coverage, and `dataset repair-provenance <source-id>`
+(optionally with `--apply`) links only live attribute values the import journal
+proves came from the dataset payload. Dataset rows can be coded
 (`case code ... --row N [--col M]` or via the UI), and row/cell references keep
 their case context.
 
