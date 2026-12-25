@@ -8,6 +8,7 @@ import {
   type FrameworkView,
   type SourceRow,
 } from "./api";
+import { useI18n } from "./i18n";
 
 interface Props {
   sources: SourceRow[];
@@ -46,6 +47,7 @@ function FwModal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -100,7 +102,7 @@ function FwModal({
             <h2>{title}</h2>
             {subtitle && <p className="muted small">{subtitle}</p>}
           </div>
-          <button className="icon-btn" aria-label="Close dialog" onClick={onClose}>×</button>
+          <button className="icon-btn" aria-label={t("framework.closeDialogAria")} onClick={onClose}>×</button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -120,6 +122,7 @@ function emptyCell(): FrameworkCellView {
 }
 
 export default function FrameworkPanel({ sources, codes, busy, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
+  const { t } = useI18n();
   const [frameworks, setFrameworks] = useState<FrameworkRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<FrameworkView | null>(null);
@@ -365,10 +368,16 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
 
   const rowOptions = useMemo(() => {
     const out: Array<{ id: string; label: string }> = [];
-    cases.forEach((c) => out.push({ id: c.item.id, label: `Case · ${c.item.name}` }));
-    availableSources.forEach((s) => out.push({ id: s.item_id, label: `Source · ${s.name}` }));
+    cases.forEach((c) => out.push({
+      id: c.item.id,
+      label: t("framework.rowOption.case", { name: c.item.name }),
+    }));
+    availableSources.forEach((s) => out.push({
+      id: s.item_id,
+      label: t("framework.rowOption.source", { name: s.name }),
+    }));
     return out;
-  }, [cases, availableSources]);
+  }, [cases, availableSources, t]);
 
   const dirtyKeys = useMemo(() => {
     if (!view) return [] as string[];
@@ -429,7 +438,7 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
         });
         await onChanged();
       },
-      "Summary saved.",
+      t("framework.notice.summarySaved"),
     );
 
   const saveAll = () =>
@@ -437,7 +446,7 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
       async () => {
         if (!view) return;
         const keys = dirtyKeys;
-        if (keys.length === 0) throw new Error("No unsaved summary changes.");
+        if (keys.length === 0) throw new Error(t("framework.error.noUnsaved"));
         let latest = view;
         for (const key of keys) {
           const draft = drafts[key];
@@ -469,14 +478,14 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
         }
         await onChanged();
       },
-      "All summaries saved.",
+      t("framework.notice.allSaved"),
     );
 
   const createFramework = () =>
     run(
       async () => {
-        if (!newName.trim()) throw new Error("Framework name is required.");
-        if (colSelection.length === 0) throw new Error("Choose at least one code column.");
+        if (!newName.trim()) throw new Error(t("framework.error.nameRequired"));
+        if (colSelection.length === 0) throw new Error(t("framework.error.chooseColumn"));
         const res = await apiV1.createFramework({
           name: newName.trim(),
           row_ids: rowSelection,
@@ -492,7 +501,7 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
         setSelectedId(newId);
         await onChanged();
       },
-      "Framework created.",
+      t("framework.notice.created"),
     );
 
   const addItem = (kind: "row" | "column") =>
@@ -500,14 +509,18 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
       async () => {
         if (!view) return;
         const itemId = kind === "row" ? rowPick : colPick;
-        if (!itemId) throw new Error(kind === "row" ? "Choose a row item." : "Choose a code column.");
+        if (!itemId) {
+          throw new Error(t(kind === "row"
+            ? "framework.error.chooseRowItem"
+            : "framework.error.chooseCodeColumn"));
+        }
         const updated = await apiV1.addFrameworkItem(view.id, kind, itemId);
         if (!acceptMutationView(updated)) return;
         applyView(updated);
         if (kind === "row") setRowPick(""); else setColPick("");
         await onChanged();
       },
-      kind === "row" ? "Row added." : "Column added.",
+      t(kind === "row" ? "framework.notice.rowAdded" : "framework.notice.columnAdded"),
     );
 
   const filteredRows = useMemo(() => {
@@ -545,7 +558,7 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
         });
         await onChanged();
       },
-      "Summary overwritten with your draft.",
+      t("framework.notice.overwritten"),
     );
 
   const openCreate = () => {
@@ -569,55 +582,57 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
     <div className="page">
       <div className="page-head">
         <div>
-          <h2>Framework matrices</h2>
+          <h2>{t("framework.heading")}</h2>
           <p className="muted">
-            Cross rows (cases or sources) with code columns and write summaries for synthesis.
+            {t("framework.subtitle")}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn subtle" disabled={busy || dirtyKeys.length === 0}
-            onClick={() => setDrafts({})}>Discard drafts</button>
+            onClick={() => setDrafts({})}>{t("framework.discardDrafts")}</button>
           <button className="btn primary" disabled={busy || !view || dirtyKeys.length === 0}
             onClick={() => void saveAll()}>
-            Save all{dirtyKeys.length ? ` (${dirtyKeys.length})` : ""}
+            {t(dirtyKeys.length ? "framework.saveAllCount" : "framework.saveAll", {
+              count: dirtyKeys.length,
+            })}
           </button>
           <button className="btn subtle" disabled={busy} onClick={() => guardedNewFramework()}>
-            New framework</button>
+            {t("framework.new")}</button>
         </div>
       </div>
 
       {loadError && (
         <div className="warning-box" role="alert">
-          <strong>Framework error: {loadError}</strong>
+          <strong>{t("framework.error.withDetail", { error: loadError })}</strong>
           <div>
             <button className="btn subtle compact" onClick={() => {
               setLoadError(null);
               if (selectedId) void loadView(selectedId);
               else void loadList();
-            }}>Retry</button>
+            }}>{t("framework.retry")}</button>
           </div>
         </div>
       )}
 
       {loading ? (
-        <p className="muted">Loading frameworks…</p>
+        <p className="muted">{t("framework.loading")}</p>
       ) : frameworks.length === 0 ? (
         <div className="card">
-          <h3>No framework matrices yet</h3>
+          <h3>{t("framework.emptyTitle")}</h3>
           <p className="muted">
-            Create a framework to compare cases or sources across code columns, with a summary for each cell.
+            {t("framework.emptyBody")}
           </p>
           <button className="btn primary" disabled={busy || availableCodes.length === 0}
             onClick={() => guardedNewFramework()}>
-            New framework
+            {t("framework.new")}
           </button>
-          {availableCodes.length === 0 && <p className="muted small">Create at least one code first.</p>}
+          {availableCodes.length === 0 && <p className="muted small">{t("framework.needCode")}</p>}
         </div>
       ) : (
         <div className="framework-layout">
-          <aside className="card framework-list" aria-label="Frameworks">
+          <aside className="card framework-list" aria-label={t("framework.listAria")}>
             <div className="card-head">
-              <h3>Frameworks <span className="count-pill">{frameworks.length}</span></h3>
+              <h3>{t("framework.listHeading")} <span className="count-pill">{frameworks.length}</span></h3>
             </div>
             <div className="case-list-items">
               {frameworks.map((f) => (
@@ -631,45 +646,51 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
             </div>
             {dirtyKeys.length > 0 && (
               <p className="muted small" role="status">
-                {dirtyKeys.length} unsaved cell{dirtyKeys.length === 1 ? "" : "s"} in this framework.
+                {t(dirtyKeys.length === 1
+                  ? "framework.unsavedCells.one"
+                  : "framework.unsavedCells.other", { count: dirtyKeys.length })}
               </p>
             )}
           </aside>
 
-          <section className="card framework-main" aria-label="Framework grid">
+          <section className="card framework-main" aria-label={t("framework.gridAria")}>
             {!view ? (
-              <p className="muted">{viewLoading ? "Loading framework…" : "Select a framework."}</p>
+              <p className="muted">{viewLoading ? t("framework.loadingView") : t("framework.selectPrompt")}</p>
             ) : (
               <>
                 <div className="card-head">
                   <div>
                     <h3>{view.name}</h3>
                     <p className="muted small">
-                      {view.rows.length} rows × {view.columns.length} columns · privacy revision {view.privacy_revision}
+                      {t("framework.viewStats", {
+                        rows: view.rows.length,
+                        columns: view.columns.length,
+                        revision: view.privacy_revision,
+                      })}
                     </p>
                   </div>
                 </div>
                 <div className="framework-tools">
                   <label className="field">
-                    <span>Filter rows</span>
+                    <span>{t("framework.filterRows")}</span>
                     <input value={filter} onChange={(e) => setFilter(e.target.value)}
-                      placeholder="Filter rows" />
+                      placeholder={t("framework.filterRows")} />
                   </label>
                   <div className="framework-add-row">
-                    <select aria-label="Add row item" value={rowPick}
+                    <select aria-label={t("framework.addRowItemAria")} value={rowPick}
                       onChange={(e) => setRowPick(e.target.value)} disabled={busy}>
-                      <option value="">Add row…</option>
+                      <option value="">{t("framework.addRowPlaceholder")}</option>
                       {addableRows.map((o) => (
                         <option key={o.id} value={o.id}>{o.label}</option>
                       ))}
                     </select>
                     <button className="btn subtle compact" disabled={busy || !rowPick}
-                      onClick={() => void addItem("row")}>Add row</button>
+                      onClick={() => void addItem("row")}>{t("framework.addRow")}</button>
                   </div>
                   <div className="framework-add-row">
-                    <select aria-label="Add column code" value={colPick}
+                    <select aria-label={t("framework.addColumnCodeAria")} value={colPick}
                       onChange={(e) => setColPick(e.target.value)} disabled={busy}>
-                      <option value="">Add code column…</option>
+                      <option value="">{t("framework.addColumnPlaceholder")}</option>
                       {addableCols.map((c) => (
                         <option key={c.code_id} value={c.code_id}>
                           {c.hierarchical_name || c.name}
@@ -677,20 +698,20 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                       ))}
                     </select>
                     <button className="btn subtle compact" disabled={busy || !colPick}
-                      onClick={() => void addItem("column")}>Add column</button>
+                      onClick={() => void addItem("column")}>{t("framework.addColumn")}</button>
                   </div>
                 </div>
                 {view.rows.length === 0 || view.columns.length === 0 ? (
                   <p className="muted small">
-                    Add at least one row and one code column to start writing summaries.
+                    {t("framework.gridEmpty")}
                   </p>
                 ) : (
                   <div className="framework-grid-wrap">
                     <table className="framework-grid"
-                      aria-label="Framework summaries by row and code column">
+                      aria-label={t("framework.gridAriaLabel")}>
                       <thead>
                         <tr>
-                          <th scope="col">Row</th>
+                          <th scope="col">{t("framework.rowHeader")}</th>
                           {view.columns.map((c) => (
                             <th key={c.id} scope="col">{c.name}</th>
                           ))}
@@ -700,7 +721,7 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                         {filteredRows.length === 0 && (
                           <tr>
                             <td colSpan={view.columns.length + 1} className="muted">
-                              No rows match this filter.
+                              {t("framework.noRowsMatch")}
                             </td>
                           </tr>
                         )}
@@ -722,34 +743,44 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                                 <td key={col.id} className={conflict ? "dirty conflict" : dirty ? "dirty" : ""}>
                                   <textarea
                                     id={`cell-${key}`}
-                                    aria-label={`Summary for ${row.name} × ${col.name}`}
+                                    aria-label={t("framework.cellAria", {
+                                      row: row.name, column: col.name,
+                                    })}
                                     rows={3}
                                     value={text}
                                     maxLength={8000}
                                     disabled={busy}
                                     onChange={(e) => editCell(key, { text: e.target.value })}
-                                    placeholder="Write a synthesis summary…"
+                                    placeholder={t("framework.cellPlaceholder")}
                                   />
                                   <div className="framework-cell-foot">
                                     <span className="muted small">
-                                      {cell.reference_count} ref{cell.reference_count === 1 ? "" : "s"}
-                                      {cell.updated_at ? ` · saved ${cell.updated_at}` : ""}
+                                      {t(cell.reference_count === 1
+                                        ? "framework.refCount.one"
+                                        : "framework.refCount.other", {
+                                        count: cell.reference_count,
+                                      })}
+                                      {cell.updated_at
+                                        ? ` · ${t("framework.savedAt", { timestamp: cell.updated_at })}`
+                                        : ""}
                                     </span>
-                                    <select aria-label={`Summary format for ${row.name} × ${col.name}`}
+                                    <select aria-label={t("framework.formatAria", {
+                                      row: row.name, column: col.name,
+                                    })}
                                       value={format} disabled={busy}
                                       onChange={(e) => editCell(key, {
                                         format: e.target.value as "plain" | "markdown",
                                       })}>
-                                      <option value="plain">Plain</option>
-                                      <option value="markdown">Markdown</option>
+                                      <option value="plain">{t("framework.format.plain")}</option>
+                                      <option value="markdown">{t("framework.format.markdown")}</option>
                                     </select>
                                     <button className="btn subtle compact"
                                       disabled={busy || !dirty}
-                                      onClick={() => void saveKey(key)}>Save</button>
+                                      onClick={() => void saveKey(key)}>{t("framework.save")}</button>
                                   </div>
                                   {conflict && draft && (
                                     <div className="field-error" role="alert">
-                                      Server summary changed.
+                                      {t("framework.conflict")}
                                       <button className="link-btn" disabled={busy}
                                         onClick={() => {
                                           setDrafts((prev) => {
@@ -757,14 +788,14 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                                             delete next[key];
                                             return next;
                                           });
-                                        }}>Use server version</button>
+                                        }}>{t("framework.useServer")}</button>
                                       <button className="link-btn" disabled={busy}
                                         onClick={() => void resolveOverwrite(key, view, draft)}>
-                                        Overwrite
+                                        {t("framework.overwrite")}
                                       </button>
                                     </div>
                                   )}
-                                  {dirty && !conflict && <span className="muted small">Unsaved</span>}
+                                  {dirty && !conflict && <span className="muted small">{t("framework.unsaved")}</span>}
                                 </td>
                               );
                             })}
@@ -781,8 +812,8 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
       )}
 
       {pendingSwitch && (
-        <FwModal title="Discard unsaved summaries?"
-          subtitle="You have unsaved summary edits in this framework."
+        <FwModal title={t("framework.discardTitle")}
+          subtitle={t("framework.discardBody")}
           onClose={() => setPendingSwitch(null)}>
           <div className="modal-form">
             <div className="inline-actions">
@@ -793,29 +824,29 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                   setDrafts({});
                   if (target === "__create__") openCreate();
                   else setSelectedId(target);
-                }}>Discard drafts</button>
+                }}>{t("framework.discardDrafts")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setPendingSwitch(null)}>Cancel</button>
+                onClick={() => setPendingSwitch(null)}>{t("framework.cancel")}</button>
             </div>
           </div>
         </FwModal>
       )}
 
       {createOpen && (
-        <FwModal title="New framework"
-          subtitle="Choose rows (cases or sources) and code columns. Rows and columns can be adjusted later."
+        <FwModal title={t("framework.new")}
+          subtitle={t("framework.createSubtitle")}
           onClose={() => setCreateOpen(false)}>
           <div className="modal-form">
             <label className="field">
-              <span>Framework name</span>
+              <span>{t("framework.nameLabel")}</span>
               <input autoFocus value={newName} disabled={busy}
                 onChange={(e) => setNewName(e.target.value)} />
             </label>
             <div className="framework-pick-cols">
               <fieldset>
-                <legend>Rows (cases and sources)</legend>
+                <legend>{t("framework.rowsLegend")}</legend>
                 {rowOptions.length === 0 ? (
-                  <p className="muted small">No cases or sources available.</p>
+                  <p className="muted small">{t("framework.noRowsAvailable")}</p>
                 ) : (
                   <div className="link-list">
                     {rowOptions.map((o) => (
@@ -832,9 +863,9 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
                 )}
               </fieldset>
               <fieldset>
-                <legend>Columns (codes)</legend>
+                <legend>{t("framework.columnsLegend")}</legend>
                 {availableCodes.length === 0 ? (
-                  <p className="muted small">Create at least one code first.</p>
+                  <p className="muted small">{t("framework.needCode")}</p>
                 ) : (
                   <div className="link-list">
                     {availableCodes.map((c) => (
@@ -854,9 +885,9 @@ export default function FrameworkPanel({ sources, codes, busy, privacyRevision, 
             <div className="inline-actions">
               <button className="btn primary"
                 disabled={busy || !newName.trim() || colSelection.length === 0}
-                onClick={() => void createFramework()}>Create framework</button>
+                onClick={() => void createFramework()}>{t("framework.createSubmit")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setCreateOpen(false)}>Cancel</button>
+                onClick={() => setCreateOpen(false)}>{t("framework.cancel")}</button>
             </div>
           </div>
         </FwModal>

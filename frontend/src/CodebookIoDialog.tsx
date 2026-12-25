@@ -7,6 +7,7 @@ import {
   type CodebookImportPreview,
 } from "./api";
 import { useFocusTrap } from "./components/Modal";
+import { useI18n } from "./i18n";
 
 interface Props {
   mode: "export" | "import";
@@ -24,6 +25,7 @@ function errorText(e: unknown): string {
 export default function CodebookIoDialog({
   mode, busy, privacyRevision, onClose, onChanged, onNotice,
 }: Props) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(dialogRef, true);
   const mountedRef = useRef(true);
@@ -54,7 +56,16 @@ export default function CodebookIoDialog({
     };
   }, [onClose, loading]);
 
-  const title = mode === "export" ? "Export codebook" : "Import codebook";
+  const title = mode === "export"
+    ? t("codebookIo.title.export")
+    : t("codebookIo.title.import");
+  const actionLabels: Record<string, string> = {
+    create: t("codebookIo.preview.action.create"),
+    reuse: t("codebookIo.preview.action.reuse"),
+    rename: t("codebookIo.preview.action.rename"),
+    skip: t("codebookIo.preview.action.skip"),
+    error: t("codebookIo.preview.action.error"),
+  };
 
   const download = async () => {
     setLoading(true);
@@ -69,9 +80,12 @@ export default function CodebookIoDialog({
       if (!mountedRef.current) return;
       saveBlobDownload(res.blob, res.filename);
       if (res.warnings.length > 0) {
-        onNotice?.(`Exported ${res.filename} (${res.warnings.join(", ")})`);
+        onNotice?.(t("codebookIo.notice.exportedWarnings", {
+          filename: res.filename,
+          warnings: res.warnings.join(", "),
+        }));
       } else {
-        onNotice?.(`Exported ${res.filename}`);
+        onNotice?.(t("codebookIo.notice.exported", { filename: res.filename }));
       }
       onClose();
     } catch (e) {
@@ -86,7 +100,7 @@ export default function CodebookIoDialog({
     setError(null);
     setPreview(null);
     if (file.size > 10 * 1024 * 1024) {
-      setError("File exceeds the 10 MB import limit.");
+      setError(t("codebookIo.error.fileTooLarge"));
       return;
     }
     try {
@@ -104,7 +118,7 @@ export default function CodebookIoDialog({
 
   const runPreview = async () => {
     if (!content.trim()) {
-      setError("Choose a file or paste codebook content first.");
+      setError(t("codebookIo.error.chooseFileOrPaste"));
       return;
     }
     setLoading(true);
@@ -137,13 +151,16 @@ export default function CodebookIoDialog({
       });
       if (!mountedRef.current) return;
       onChanged();
-      onNotice?.(`Imported codebook: created ${res.created_count} code(s), reused ${res.reused}.`);
+      onNotice?.(t("codebookIo.notice.imported", {
+        created: res.created_count,
+        reused: res.reused,
+      }));
       onClose();
     } catch (e) {
       if (!mountedRef.current) return;
       if (e instanceof ApiError && e.status === 409) {
         setPreview(null);
-        setError("Codebook or privacy state changed — run Preview again before importing.");
+        setError(t("codebookIo.error.stateChanged"));
       } else {
         setError(errorText(e));
       }
@@ -163,11 +180,11 @@ export default function CodebookIoDialog({
             <h2>{title}</h2>
             <p className="muted small">
               {mode === "export"
-                ? "Download code definitions, hierarchy, roles, colours and counts."
-                : "Import codes from CSV, JSON or REFI-QDA QDC with preview before applying."}
+                ? t("codebookIo.desc.export")
+                : t("codebookIo.desc.import")}
             </p>
           </div>
-          <button className="btn ghost compact" disabled={loading} onClick={onClose}>Close</button>
+          <button className="btn ghost compact" disabled={loading} onClick={onClose}>{t("codebookIo.close")}</button>
         </div>
         <div className="modal-body">
           {error && <div className="card error-card" role="alert"><p className="danger-text">{error}</p></div>}
@@ -175,47 +192,45 @@ export default function CodebookIoDialog({
           {mode === "export" && (
             <div className="modal-form">
               <label className="field">
-                <span>Format</span>
-                <select aria-label="Codebook export format" value={format}
+                <span>{t("codebookIo.field.format")}</span>
+                <select aria-label={t("codebookIo.export.formatAria")} value={format}
                   onChange={(e) => setFormat(e.target.value as typeof format)}>
-                  <option value="csv">CSV — spreadsheet and review</option>
-                  <option value="json">JSON — lossless round-trip</option>
-                  <option value="qdc">QDC — REFI-QDA Codebook Exchange</option>
-                  <option value="xlsx">Excel workbook</option>
-                  <option value="docx">Word document</option>
+                  <option value="csv">{t("codebookIo.export.format.csv")}</option>
+                  <option value="json">{t("codebookIo.export.format.json")}</option>
+                  <option value="qdc">{t("codebookIo.export.format.qdc")}</option>
+                  <option value="xlsx">{t("codebookIo.export.format.xlsx")}</option>
+                  <option value="docx">{t("codebookIo.export.format.docx")}</option>
                 </select>
               </label>
               <label className="field">
-                <span>Reference counts</span>
-                <select aria-label="Codebook export counts" value={counts}
+                <span>{t("codebookIo.export.countsLabel")}</span>
+                <select aria-label={t("codebookIo.export.countsAria")} value={counts}
                   onChange={(e) => setCounts(e.target.value as typeof counts)}>
-                  <option value="both">Own and including subcodes</option>
-                  <option value="own">Own only</option>
-                  <option value="rollup">Including subcodes only</option>
+                  <option value="both">{t("codebookIo.export.counts.both")}</option>
+                  <option value="own">{t("codebookIo.export.counts.own")}</option>
+                  <option value="rollup">{t("codebookIo.export.counts.rollup")}</option>
                 </select>
               </label>
               <label className="field">
-                <span>Redaction</span>
-                <select aria-label="Codebook export redaction" value={redaction}
+                <span>{t("codebookIo.export.redactionLabel")}</span>
+                <select aria-label={t("codebookIo.export.redactionAria")} value={redaction}
                   onChange={(e) => setRedaction(e.target.value as typeof redaction)}>
-                  <option value="none">None (internal use)</option>
-                  <option value="masked">Masked — hide participant and case names</option>
+                  <option value="none">{t("codebookIo.export.redaction.none")}</option>
+                  <option value="masked">{t("codebookIo.export.redaction.masked")}</option>
                 </select>
               </label>
               <label className="chip-row">
                 <input type="checkbox" checked={includeEmpty}
                   onChange={(e) => setIncludeEmpty(e.target.checked)} />
-                <span>Include codes with no references</span>
+                <span>{t("codebookIo.export.includeEmpty")}</span>
               </label>
               <p className="muted small">
-                QDC keeps names, colours, descriptions and category structure; nicknames,
-                aggregate flags and folder-vs-category distinction are not represented — use JSON
-                for a lossless round-trip.
+                {t("codebookIo.export.qdcNote")}
               </p>
               <div className="modal-actions">
-                <button className="btn ghost" disabled={loading} onClick={onClose}>Cancel</button>
+                <button className="btn ghost" disabled={loading} onClick={onClose}>{t("codebookIo.cancel")}</button>
                 <button className="btn primary" disabled={loading || busy} onClick={() => void download()}>
-                  {loading ? "Preparing…" : "Download codebook"}
+                  {loading ? t("codebookIo.export.preparing") : t("codebookIo.export.download")}
                 </button>
               </div>
             </div>
@@ -224,75 +239,81 @@ export default function CodebookIoDialog({
           {mode === "import" && (
             <div className="modal-form">
               <label className="field">
-                <span>Codebook file (CSV, JSON or QDC/XML, max 10 MB)</span>
+                <span>{t("codebookIo.import.fileLabel")}</span>
                 <input type="file" accept=".csv,.tsv,.txt,.json,.qdc,.xml"
-                  aria-label="Choose codebook file"
+                  aria-label={t("codebookIo.import.fileAria")}
                   onChange={(e) => void pickFile(e.target.files?.[0] || null)} />
               </label>
-              {filename && <p className="muted small">Selected: {filename}</p>}
+              {filename && (
+                <p className="muted small">
+                  {t("codebookIo.import.selected", { filename })}
+                </p>
+              )}
               <label className="field">
-                <span>or paste codebook content</span>
-                <textarea rows={4} aria-label="Paste codebook content" value={content}
+                <span>{t("codebookIo.import.pasteLabel")}</span>
+                <textarea rows={4} aria-label={t("codebookIo.import.pasteAria")} value={content}
                   onChange={(e) => { setContent(e.target.value); setPreview(null); }} />
               </label>
               <div className="chip-row">
                 <label className="field">
-                  <span>Format</span>
-                  <select aria-label="Codebook import format" value={importFormat}
+                  <span>{t("codebookIo.field.format")}</span>
+                  <select aria-label={t("codebookIo.import.formatAria")} value={importFormat}
                     onChange={(e) => { setImportFormat(e.target.value); setPreview(null); }}>
-                    <option value="auto">Auto-detect</option>
-                    <option value="csv">CSV / TSV</option>
-                    <option value="json">JSON</option>
-                    <option value="qdc">QDC XML</option>
+                    <option value="auto">{t("codebookIo.import.format.auto")}</option>
+                    <option value="csv">{t("codebookIo.import.format.csv")}</option>
+                    <option value="json">{t("codebookIo.import.format.json")}</option>
+                    <option value="qdc">{t("codebookIo.import.format.qdc")}</option>
                   </select>
                 </label>
                 <label className="field">
-                  <span>When a code path already exists</span>
-                  <select aria-label="Import conflict policy" value={onConflict}
+                  <span>{t("codebookIo.import.conflictLabel")}</span>
+                  <select aria-label={t("codebookIo.import.conflictAria")} value={onConflict}
                     onChange={(e) => { setOnConflict(e.target.value as typeof onConflict); setPreview(null); }}>
-                    <option value="reuse">Reuse existing code</option>
-                    <option value="rename">Create renamed copy</option>
-                    <option value="skip">Skip</option>
-                    <option value="fail">Stop with conflict error</option>
+                    <option value="reuse">{t("codebookIo.import.conflict.reuse")}</option>
+                    <option value="rename">{t("codebookIo.import.conflict.rename")}</option>
+                    <option value="skip">{t("codebookIo.import.conflict.skip")}</option>
+                    <option value="fail">{t("codebookIo.import.conflict.fail")}</option>
                   </select>
                 </label>
                 <label className="chip-row">
                   <input type="checkbox" checked={skipInvalid}
                     onChange={(e) => { setSkipInvalid(e.target.checked); setPreview(null); }} />
-                  <span>Skip invalid rows</span>
+                  <span>{t("codebookIo.import.skipInvalid")}</span>
                 </label>
               </div>
               <div className="modal-actions">
-                <button className="btn ghost" disabled={loading} onClick={onClose}>Cancel</button>
+                <button className="btn ghost" disabled={loading} onClick={onClose}>{t("codebookIo.cancel")}</button>
                 <button className="btn subtle" disabled={loading || !content.trim()} onClick={() => void runPreview()}>
-                  {loading ? "Checking…" : "Preview import"}
+                  {loading ? t("codebookIo.import.checking") : t("codebookIo.import.preview")}
                 </button>
               </div>
               {preview && (
                 <div>
                   <div className="chip-row" style={{ marginBottom: 8 }}>
-                    <span className="purpose-chip">create {preview.counts.create ?? 0}</span>
-                    <span className="purpose-chip">reuse {preview.counts.reuse ?? 0}</span>
-                    <span className="purpose-chip">rename {preview.counts.rename ?? 0}</span>
-                    <span className="purpose-chip">skip {preview.counts.skip ?? 0}</span>
-                    <span className="purpose-chip">errors {preview.errors_total}</span>
+                    <span className="purpose-chip">{t("codebookIo.preview.create", { count: preview.counts.create ?? 0 })}</span>
+                    <span className="purpose-chip">{t("codebookIo.preview.reuse", { count: preview.counts.reuse ?? 0 })}</span>
+                    <span className="purpose-chip">{t("codebookIo.preview.rename", { count: preview.counts.rename ?? 0 })}</span>
+                    <span className="purpose-chip">{t("codebookIo.preview.skip", { count: preview.counts.skip ?? 0 })}</span>
+                    <span className="purpose-chip">{t("codebookIo.preview.errors", { count: preview.errors_total })}</span>
                   </div>
                   {preview.errors.length > 0 && (
                     <div className="card error-card" role="alert">
                       {preview.errors.map((err, idx) => (
                         <p key={idx} className="danger-text small">
-                          {err.line != null ? `Line ${err.line} · ` : ""}{err.column}: {err.error}
+                          {err.line != null ? `${t("codebookIo.preview.line", { line: err.line })} · ` : ""}{err.column}: {err.error}
                         </p>
                       ))}
                     </div>
                   )}
                   {preview.warnings.length > 0 && (
-                    <p className="muted small">Warnings: {preview.warnings.join(", ")}</p>
+                    <p className="muted small">
+                      {t("codebookIo.preview.warnings", { warnings: preview.warnings.join(", ") })}
+                    </p>
                   )}
                   <div style={{ maxHeight: 220, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 8, marginTop: 8 }}>
                     {preview.rows.map((row, idx) => (
                       <div key={idx} className="chip-row" style={{ padding: "2px 0" }}>
-                        <span className="purpose-chip">{row.action}</span>
+                        <span className="purpose-chip">{actionLabels[row.action] ?? row.action}</span>
                         <span>{row.path}</span>
                         <span className="muted small">{row.role}{row.messages.length ? ` · ${row.messages.join(", ")}` : ""}</span>
                       </div>
@@ -302,7 +323,9 @@ export default function CodebookIoDialog({
                     <button className="btn primary"
                       disabled={loading || busy || preview.has_blockers}
                       onClick={() => void applyImport()}>
-                      {loading ? "Importing…" : `Import codebook (${preview.counts.create ?? 0} new)`}
+                      {loading
+                        ? t("codebookIo.import.importing")
+                        : t("codebookIo.import.apply", { count: preview.counts.create ?? 0 })}
                     </button>
                   </div>
                 </div>

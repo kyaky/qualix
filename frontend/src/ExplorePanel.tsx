@@ -7,6 +7,7 @@ import {
   type HierarchyNode,
   type NetworkGraph,
 } from "./api";
+import { useI18n } from "./i18n";
 
 interface Props {
   busy: boolean;
@@ -97,8 +98,9 @@ function flattenHierarchy(roots: HierarchyNode[], depth = 0): Array<{
 }
 
 function HierarchyTree({ roots }: { roots: HierarchyNode[] }) {
+  const { t } = useI18n();
   if (roots.length === 0) {
-    return <p className="muted small">No codes in the hierarchy.</p>;
+    return <p className="muted small">{t("explore.tree.empty")}</p>;
   }
   return (
     <ul className="explore-tree">
@@ -107,7 +109,9 @@ function HierarchyTree({ roots }: { roots: HierarchyNode[] }) {
           <div className="explore-tree-node">
             <span className="explore-tree-dot" style={{ background: nodeColor("code") }} />
             <strong>{node.name}</strong>
-            <span className="muted small">{node.references} ref · {node.sources} src</span>
+            <span className="muted small">
+              {t("explore.tree.counts", { references: node.references, sources: node.sources })}
+            </span>
           </div>
           {node.children && node.children.length > 0 && (
             <HierarchyTree roots={node.children} />
@@ -122,6 +126,7 @@ export default function ExplorePanel({
   busy, privacyRevision, knownPrivacyRevision, privacyEpoch,
   refreshKey, onPrivacyAdopted,
 }: Props) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<Mode>("relationships");
   const [data, setData] = useState<NetworkGraph | HierarchyGraph | null>(null);
   const [loading, setLoading] = useState(false);
@@ -223,8 +228,8 @@ export default function ExplorePanel({
   const exportSvg = () => {
     if (!network) return;
     const title = mode === "cooccurrence"
-      ? "Code co-occurrence graph"
-      : "Relationship graph";
+      ? t("explore.svgTitle.cooccurrence")
+      : t("explore.exportTitle.relationships");
     download(`qualix-explore-${mode}.svg`, buildNetworkSvg(network, title), "image/svg+xml");
   };
 
@@ -234,32 +239,32 @@ export default function ExplorePanel({
   };
 
   const modes: Array<[Mode, string]> = [
-    ["relationships", "Relationships"],
-    ["cooccurrence", "Code co-occurrence"],
-    ["hierarchy", "Code hierarchy"],
+    ["relationships", t("explore.mode.relationships")],
+    ["cooccurrence", t("explore.mode.cooccurrence")],
+    ["hierarchy", t("explore.mode.hierarchy")],
   ];
 
   return (
     <div className="page explore-page">
       <div className="page-head">
         <div>
-          <h2>Explore &amp; visualizations</h2>
+          <h2>{t("explore.heading")}</h2>
           <p className="muted">
-            Inspect relationship networks, document-level code co-occurrence and code hierarchies.
+            {t("explore.intro")}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn subtle" disabled={busy || !network} onClick={exportSvg}>
-            Download SVG
+            {t("explore.downloadSvg")}
           </button>
           <button className="btn subtle" disabled={busy || !data} onClick={exportJson}>
-            Download JSON
+            {t("explore.downloadJson")}
           </button>
         </div>
       </div>
 
       <div className="card explore-builder">
-        <div className="compare-modes" role="tablist" aria-label="Visualization type">
+        <div className="compare-modes" role="tablist" aria-label={t("explore.typeAria")}>
           {modes.map(([value, label]) => (
             <button key={value} role="tab" aria-selected={mode === value}
               className={`btn ${mode === value ? "primary" : "subtle"} compact`}
@@ -277,48 +282,48 @@ export default function ExplorePanel({
         </div>
         <p className="muted small explore-caption">
           {mode === "relationships"
-            ? "Edges are explicit relationship links between items; node size scales with degree."
+            ? t("explore.caption.relationships")
             : mode === "cooccurrence"
-              ? "Edges connect codes that occur in the same source (document-level), not passage overlap; edge width scales with shared sources."
-              : "Code tree grouped by code parent; counts show references and distinct sources."}
+              ? t("explore.caption.cooccurrence")
+              : t("explore.caption.hierarchy")}
         </p>
       </div>
 
       {error && (
         <div className="warning-box" role="alert">
-          <strong>Could not load visualization: {error}</strong>
+          <strong>{t("explore.loadError", { error })}</strong>
           <div>
             <button className="btn subtle compact" disabled={busy}
-              onClick={() => void load()}>Retry</button>
+              onClick={() => void load()}>{t("explore.retry")}</button>
           </div>
         </div>
       )}
 
       {loading && !data ? (
-        <p className="muted">Loading visualization…</p>
+        <p className="muted">{t("explore.loading")}</p>
       ) : !data ? (
-        <p className="muted">No visualization data.</p>
+        <p className="muted">{t("explore.noData")}</p>
       ) : mode === "hierarchy" ? (
         <div className="card">
           <div className="card-head">
             <div>
-              <h3>Code hierarchy</h3>
-              <p className="muted small">{flatHierarchy.length} code{flatHierarchy.length === 1 ? "" : "s"}</p>
+              <h3>{t("explore.hierarchyTitle")}</h3>
+              <p className="muted small">{t("explore.codeCount", { count: flatHierarchy.length })}</p>
             </div>
           </div>
           {flatHierarchy.length === 0 ? (
-            <p className="muted small">No codes yet.</p>
+            <p className="muted small">{t("explore.noCodes")}</p>
           ) : (
             <>
               <HierarchyTree roots={hierarchy?.roots || []} />
               <div className="explore-table-wrap">
-                <table className="compare-table" aria-label="Code hierarchy details">
+                <table className="compare-table" aria-label={t("explore.hierarchyTableAria")}>
                   <thead>
                     <tr>
-                      <th scope="col">Code</th>
-                      <th scope="col">Depth</th>
-                      <th scope="col">References</th>
-                      <th scope="col">Sources</th>
+                      <th scope="col">{t("explore.col.code")}</th>
+                      <th scope="col">{t("explore.col.depth")}</th>
+                      <th scope="col">{t("explore.col.references")}</th>
+                      <th scope="col">{t("explore.col.sources")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -340,8 +345,8 @@ export default function ExplorePanel({
         <div className="card">
           <p className="muted">
             {mode === "cooccurrence"
-              ? "No coded references yet. Code source text to build a co-occurrence graph."
-              : "No relationship links yet. Create relationships between items to build a network."}
+              ? t("explore.empty.cooccurrence")
+              : t("explore.empty.relationships")}
           </p>
         </div>
       ) : network && layout ? (
@@ -349,16 +354,15 @@ export default function ExplorePanel({
           <div className="card">
             <div className="card-head">
               <div>
-                <h3>{mode === "cooccurrence" ? "Code co-occurrence" : "Relationship network"}</h3>
+                <h3>{mode === "cooccurrence" ? t("explore.networkTitle.cooccurrence") : t("explore.networkTitle.relationships")}</h3>
                 <p className="muted small">
-                  {network.nodes.length} node{network.nodes.length === 1 ? "" : "s"} ·{" "}
-                  {network.edges.length} edge{network.edges.length === 1 ? "" : "s"}
+                  {t("explore.graphStats", { nodes: network.nodes.length, edges: network.edges.length })}
                 </p>
               </div>
             </div>
             <div className="explore-svg-wrap">
               <svg viewBox="0 0 520 460" className="explore-svg" role="img"
-                aria-label={mode === "cooccurrence" ? "Code co-occurrence graph" : "Relationship network graph"}>
+                aria-label={mode === "cooccurrence" ? t("explore.svgTitle.cooccurrence") : t("explore.svgTitle.relationships")}>
                 <g>
                   {layout.edges.map(({ edge, x1, y1, x2, y2 }, idx) => (
                     <line key={`${edge.source}-${edge.target}-${idx}`}
@@ -372,7 +376,7 @@ export default function ExplorePanel({
                     <g key={node.id}>
                       <circle cx={node.x} cy={node.y} r={node.r}
                         fill={nodeColor(node.type)} stroke="#fff" strokeWidth={1.5}>
-                        <title>{`${node.label} (${node.type}) · degree ${node.degree}`}</title>
+                        <title>{t("explore.nodeTitle", { label: node.label, type: node.type, degree: node.degree })}</title>
                       </circle>
                       <text x={node.x} y={node.y + node.r + 13} textAnchor="middle"
                         fontSize={11} fill="#1f2937">
@@ -386,17 +390,17 @@ export default function ExplorePanel({
           </div>
           <div className="explore-tables">
             <div className="card">
-              <h3>Nodes ({network.nodes.length})</h3>
+              <h3>{t("explore.nodesHeading", { count: network.nodes.length })}</h3>
               <div className="explore-table-wrap">
-                <table className="compare-table" aria-label="Graph nodes">
+                <table className="compare-table" aria-label={t("explore.nodesTableAria")}>
                   <thead>
                     <tr>
-                      <th scope="col">Label</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Degree</th>
-                      {mode === "cooccurrence" && <th scope="col">References</th>}
-                      <th scope="col">Betweenness</th>
-                      <th scope="col">Closeness</th>
+                      <th scope="col">{t("explore.col.label")}</th>
+                      <th scope="col">{t("explore.col.type")}</th>
+                      <th scope="col">{t("explore.col.degree")}</th>
+                      {mode === "cooccurrence" && <th scope="col">{t("explore.col.references")}</th>}
+                      <th scope="col">{t("explore.col.betweenness")}</th>
+                      <th scope="col">{t("explore.col.closeness")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -415,18 +419,18 @@ export default function ExplorePanel({
               </div>
             </div>
             <div className="card">
-              <h3>Edges ({network.edges.length})</h3>
+              <h3>{t("explore.edgesHeading", { count: network.edges.length })}</h3>
               {network.edges.length === 0 ? (
-                <p className="muted small">No edges.</p>
+                <p className="muted small">{t("explore.noEdges")}</p>
               ) : (
                 <div className="explore-table-wrap">
-                  <table className="compare-table" aria-label="Graph edges">
+                  <table className="compare-table" aria-label={t("explore.edgesTableAria")}>
                     <thead>
                       <tr>
-                        <th scope="col">Source</th>
-                        <th scope="col">Target</th>
-                        {mode === "cooccurrence" ? <th scope="col">Shared sources</th>
-                          : <th scope="col">Name</th>}
+                        <th scope="col">{t("explore.col.source")}</th>
+                        <th scope="col">{t("explore.col.target")}</th>
+                        {mode === "cooccurrence" ? <th scope="col">{t("explore.col.sharedSources")}</th>
+                          : <th scope="col">{t("explore.col.name")}</th>}
                       </tr>
                     </thead>
                     <tbody>

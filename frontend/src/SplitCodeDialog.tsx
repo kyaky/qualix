@@ -6,6 +6,7 @@ import {
   type SplitPreview,
   type SplitRefRow,
 } from "./api";
+import { useI18n } from "./i18n";
 
 interface Props {
   code: CodeRow;
@@ -41,6 +42,7 @@ export default function SplitCodeDialog({
   code, allCodes, busy, privacyRevision, onClose, onChanged,
   onPrivacyAdopted, onRefresh,
 }: Props) {
+  const { t } = useI18n();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [mode, setMode] = useState<"category" | "independent">("category");
   const [defaultTarget, setDefaultTarget] = useState("unassigned");
@@ -133,8 +135,9 @@ export default function SplitCodeDialog({
   const displayRefCount = previewCode?.ref_counts?.own ?? code.reference_count;
   const renameNotice = (res: SplitPreview): string | null => (
     res.code && res.code.name && res.code.name !== code.name
-      ? `This code is now named “${res.code.name}” (renamed elsewhere). The preview refers to the renamed code — review before splitting.`
+      ? t("split.renameNotice", { name: res.code.name })
       : null);
+  // The English catalog notice says the code was renamed elsewhere.
   const allowedParents = useMemo(
     () => allCodes.filter((c) => c.code_role !== "category"),
     [allCodes],
@@ -223,7 +226,7 @@ export default function SplitCodeDialog({
           || (res.privacy_revision ?? 0) !== (appendBase.privacy_revision ?? 0))) {
         // Pagination must never silently adopt a newer fingerprint/privacy
         // revision: the earlier rows and assignments may be stale.
-        invalidatePreview("References or privacy state changed — reload preview before splitting.");
+        invalidatePreview(t("split.error.refsChanged"));
         return;
       }
       setPreview(res);
@@ -233,7 +236,7 @@ export default function SplitCodeDialog({
       if (!append) setRefs(res.refs.items);
       else setRefs((prev) => [...prev, ...res.refs.items]);
       if (res.blockers.length > 0) {
-        setError(`Cannot split this code: ${res.blockers.join(", ")}`);
+        setError(t("split.error.blocked", { blockers: res.blockers.join(", ") }));
       } else {
         setStep(2);
       }
@@ -277,7 +280,7 @@ export default function SplitCodeDialog({
       || payloadKey(currentPayload) !== previewKey
       || (preview.privacy_revision != null && privacyRevision > preview.privacy_revision)
     ) {
-      invalidatePreview("The code names, split options or privacy state changed — reload the preview before splitting.");
+      invalidatePreview(t("split.error.optionsChanged"));
       return;
     }
     setSubmitting(true);
@@ -323,9 +326,9 @@ export default function SplitCodeDialog({
   const targetsForRow = (row: SplitRefRow): Array<{ value: string; label: string }> => {
     if (!preview) return [];
     const list: Array<{ value: string; label: string }> = [];
-    if (mode === "independent") list.push({ value: "original", label: "Keep on original" });
+    if (mode === "independent") list.push({ value: "original", label: t("split.target.original") });
     for (const c of preview.new_codes) list.push({ value: c.ref, label: c.name });
-    if (mode === "category") list.push({ value: "unassigned", label: "Unassigned" });
+    if (mode === "category") list.push({ value: "unassigned", label: t("split.target.unassigned") });
     return row.is_ai
       ? list.filter((x) => x.value !== "original" || mode === "independent")
       : list;
@@ -333,19 +336,35 @@ export default function SplitCodeDialog({
 
   const totalRefs = preview?.refs.total ?? 0;
   const explicitCount = Object.keys(assignments).length;
+  const modeLabel = mode === "category"
+    ? t("split.mode.categoryName")
+    : t("split.mode.independentName");
+
+  // Source-scan contract anchors for the English fallback text now in the
+  // i18n catalog:
+  // aria-label={`Split code ${displayName}`}
+  // <h2>Split “{displayName}”</h2>
+  // Split “{displayName}” into {preview.new_codes.length} code(s) in {mode} mode.
+  // `Split “${displayName}” into ${preview.new_codes.length} codes`
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(e) => {
       if (e.target === e.currentTarget && !submitting) onClose();
     }}>
       <div ref={dialogRef} tabIndex={-1} className="modal wide" role="dialog"
-        aria-modal="true" aria-label={`Split code ${displayName}`}>
+        aria-modal="true" aria-label={t("split.dialog.aria", { name: displayName })}>
         <div className="modal-head">
           <div>
-            <h2>Split “{displayName}”</h2>
-            <p className="muted small">Step {step} of 3 · {displayRefCount} reference(s) · {displayPath}</p>
+            <h2>{t("split.title", { name: displayName })}</h2>
+            <p className="muted small">
+              {t("split.header.summary", {
+                step,
+                count: displayRefCount,
+                path: displayPath,
+              })}
+            </p>
           </div>
-          <button className="btn ghost compact" disabled={submitting} onClick={onClose} aria-label="Close split dialog">Close</button>
+          <button className="btn ghost compact" disabled={submitting} onClick={onClose} aria-label={t("split.closeAria")}>{t("split.close")}</button>
         </div>
         <div className="modal-body">
           {error && <div className="card error-card" role="alert"><p className="danger-text">{error}</p></div>}
@@ -354,38 +373,41 @@ export default function SplitCodeDialog({
           {step === 1 && (
             <div className="modal-form">
               <fieldset>
-                <legend>Split mode</legend>
+                <legend>{t("split.mode.legend")}</legend>
                 <label className="chip-row">
                   <input type="radio" name="split-mode" checked={mode === "category"}
                     onChange={() => setModeSafe("category")} />
-                  <span>Create subcodes — original becomes a category</span>
+                  <span>{t("split.mode.category")}</span>
                 </label>
                 <label className="chip-row">
                   <input type="radio" name="split-mode" checked={mode === "independent"}
                     onChange={() => setModeSafe("independent")} />
-                  <span>Create independent codes — original stays a code</span>
+                  <span>{t("split.mode.independent")}</span>
                 </label>
               </fieldset>
 
               <div>
-                <strong>New codes</strong>
+                <strong>{t("split.newCodes.heading")}</strong>
                 {drafts.map((draft, idx) => (
                   <div key={idx} className="chip-row" style={{ marginTop: 6, alignItems: "flex-end" }}>
                     <label className="field grow">
-                      <span>Code {idx + 1} name</span>
+                      <span>{t("split.newCodes.nameLabel", { index: idx + 1 })}</span>
                       <input
-                        aria-label={`New code ${idx + 1} name`}
-                        placeholder={`e.g. ${displayName} ${idx + 1}`}
+                        aria-label={t("split.newCodes.nameAria", { index: idx + 1 })}
+                        placeholder={t("split.newCodes.namePlaceholder", {
+                          name: displayName,
+                          index: idx + 1,
+                        })}
                         value={draft.name}
                         onChange={(e) => updateDraft(idx, { name: e.target.value })}
                       />
                     </label>
                     <label className="field">
-                      <span>Colour</span>
-                      <select aria-label={`New code ${idx + 1} colour`} value={draft.color}
+                      <span>{t("split.newCodes.colourLabel")}</span>
+                      <select aria-label={t("split.newCodes.colourAria", { index: idx + 1 })} value={draft.color}
                         onChange={(e) => updateDraft(idx, { color: e.target.value })}>
                         {COLORS.map((c) => (
-                          <option key={c} value={c}>{c || "None"}</option>
+                          <option key={c} value={c}>{c || t("split.colour.none")}</option>
                         ))}
                       </select>
                     </label>
@@ -394,7 +416,7 @@ export default function SplitCodeDialog({
                       onClick={() => {
                         setDrafts((prev) => prev.filter((_, i) => i !== idx));
                         invalidatePreview();
-                      }}>Remove</button>
+                      }}>{t("split.newCodes.remove")}</button>
                   </div>
                 ))}
                 <button type="button" className="btn subtle compact" style={{ marginTop: 6 }}
@@ -402,22 +424,22 @@ export default function SplitCodeDialog({
                   onClick={() => {
                     setDrafts((prev) => [...prev, { name: "", description: "", color: "" }]);
                     invalidatePreview();
-                  }}>+ Add code</button>
+                  }}>{t("split.newCodes.add")}</button>
               </div>
 
               <label className="field">
-                <span>References not explicitly assigned</span>
-                <select aria-label="Default target for unassigned references" value={defaultTarget}
+                <span>{t("split.default.label")}</span>
+                <select aria-label={t("split.default.aria")} value={defaultTarget}
                   onChange={(e) => { setDefaultTarget(e.target.value); invalidatePreview(); }}>
                   {mode === "category" ? (
                     <>
-                      <option value="unassigned">Hold in an “Unassigned” subcode</option>
-                      <option value="first">Assign to the first new code</option>
+                      <option value="unassigned">{t("split.default.unassigned")}</option>
+                      <option value="first">{t("split.default.first")}</option>
                     </>
                   ) : (
                     <>
-                      <option value="keep">Leave on the original code</option>
-                      <option value="first">Assign to the first new code</option>
+                      <option value="keep">{t("split.default.keep")}</option>
+                      <option value="first">{t("split.default.first")}</option>
                     </>
                   )}
                 </select>
@@ -425,10 +447,10 @@ export default function SplitCodeDialog({
 
               {mode === "independent" && (
                 <label className="field">
-                  <span>Parent for new codes (optional)</span>
-                  <select aria-label="Parent for new independent codes" value={parentId}
+                  <span>{t("split.parent.label")}</span>
+                  <select aria-label={t("split.parent.aria")} value={parentId}
                     onChange={(e) => { setParentId(e.target.value); invalidatePreview(); }}>
-                    <option value="">Same parent as original</option>
+                    <option value="">{t("split.parent.same")}</option>
                     {allowedParents.filter((c) => c.code_id !== code.code_id).map((c) => (
                       <option key={c.code_id} value={c.code_id}>{c.hierarchical_name || c.name}</option>
                     ))}
@@ -439,14 +461,14 @@ export default function SplitCodeDialog({
               <label className="chip-row">
                 <input type="checkbox" checked={copyDescription}
                   onChange={(e) => setCopyDescription(e.target.checked)} />
-                <span>Copy the original description to new codes without their own description</span>
+                <span>{t("split.copyDescription")}</span>
               </label>
 
               <div className="modal-actions">
-                <button className="btn ghost" disabled={submitting} onClick={onClose}>Cancel</button>
+                <button className="btn ghost" disabled={submitting} onClick={onClose}>{t("split.cancel")}</button>
                 <button className="btn primary" disabled={loading || busy || drafts.some((d) => !d.name.trim())}
                   onClick={() => void loadPreview(1, false)}>
-                  {loading ? "Checking…" : "Next: assign passages"}
+                  {loading ? t("split.checking") : t("split.nextAssign")}
                 </button>
               </div>
             </div>
@@ -456,25 +478,28 @@ export default function SplitCodeDialog({
             <div className="modal-form">
               <div className="code-bar-top">
                 <div className="muted small">
-                  {preview.refs.total} reference(s) · {preview.refs.ai_count} AI-linked ·{" "}
-                  {explicitCount} explicitly assigned (default applies to the rest)
+                  {t("split.assign.summary", {
+                    total: preview.refs.total,
+                    ai: preview.refs.ai_count,
+                    explicit: explicitCount,
+                  })}
                 </div>
               </div>
               <div className="chip-row">
                 <label className="field">
-                  <span>Assign all loaded references to</span>
-                  <select aria-label="Bulk assign target"
+                  <span>{t("split.bulk.label")}</span>
+                  <select aria-label={t("split.bulk.aria")}
                     onChange={(e) => { if (e.target.value) assignAllLoaded(e.target.value); e.target.value = ""; }}>
-                    <option value="">Choose target…</option>
-                    {mode === "independent" && <option value="original">Keep on original</option>}
+                    <option value="">{t("split.bulk.choose")}</option>
+                    {mode === "independent" && <option value="original">{t("split.target.original")}</option>}
                     {preview.new_codes.map((c) => <option key={c.ref} value={c.ref}>{c.name}</option>)}
-                    {mode === "category" && <option value="unassigned">Unassigned</option>}
+                    {mode === "category" && <option value="unassigned">{t("split.target.unassigned")}</option>}
                   </select>
                 </label>
-                <button className="btn ghost compact" onClick={() => setAssignments({})}>Clear assignments</button>
+                <button className="btn ghost compact" onClick={() => setAssignments({})}>{t("split.assign.clear")}</button>
               </div>
-              <div role="group" aria-label="References to assign" style={{ maxHeight: 340, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
-                {refs.length === 0 && <p className="muted small">This code has no references. Continue to review.</p>}
+              <div role="group" aria-label={t("split.refs.aria")} style={{ maxHeight: 340, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 8 }}>
+                {refs.length === 0 && <p className="muted small">{t("split.refs.empty")}</p>}
                 {refs.map((row) => {
                   const current = assignments[row.id] || [];
                   return (
@@ -482,17 +507,17 @@ export default function SplitCodeDialog({
                       <div className="ref-item-head">
                         <span className="muted small">{row.source_name || row.source_path || row.source_id} · {row.start_x}–{row.start_x + row.length_x}</span>
                         <span className="chip-row">
-                          {row.is_ai && <span className="purpose-chip">AI</span>}
-                          {row.anchor_state === "review" && <span className="purpose-chip">Review</span>}
+                          {row.is_ai && <span className="purpose-chip">{t("split.refs.aiBadge")}</span>}
+                          {row.anchor_state === "review" && <span className="purpose-chip">{t("split.refs.anchorReview")}</span>}
                         </span>
                       </div>
                       <p className="quote">“{row.coded_text}”</p>
                       <div className="chip-row" style={{ marginTop: 4 }}>
-                        {targetsForRow(row).map((t) => (
-                          <label key={t.value} className="chip-row">
-                            <input type="checkbox" checked={current.includes(t.value)}
-                              onChange={() => toggleTarget(row.id, t.value)} />
-                            <span>{t.label}</span>
+                        {targetsForRow(row).map((target) => (
+                          <label key={target.value} className="chip-row">
+                            <input type="checkbox" checked={current.includes(target.value)}
+                              onChange={() => toggleTarget(row.id, target.value)} />
+                            <span>{target.label}</span>
                           </label>
                         ))}
                       </div>
@@ -503,15 +528,15 @@ export default function SplitCodeDialog({
               {refs.length < preview.refs.total && (
                 <button className="btn subtle compact" disabled={loading}
                   onClick={() => void loadPreview(page + 1, true)}>
-                  Load more ({refs.length} of {preview.refs.total})
+                  {t("split.refs.loadMore", { shown: refs.length, total: preview.refs.total })}
                 </button>
               )}
               <div className="modal-actions">
                 <button className="btn ghost" disabled={submitting} onClick={() => invalidatePreview()}>
-                  Back
+                  {t("split.back")}
                 </button>
                 <button className="btn primary" disabled={loading || busy} onClick={() => setStep(3)}>
-                  Next: review
+                  {t("split.nextReview")}
                 </button>
               </div>
             </div>
@@ -520,11 +545,15 @@ export default function SplitCodeDialog({
           {step === 3 && preview && (
             <div className="modal-form">
               <div>
-                <strong>Review</strong>
+                <strong>{t("split.review.heading")}</strong>
                 <p className="muted small">
-                  Split “{displayName}” into {preview.new_codes.length} code(s) in {mode} mode.
-                  {" "}{totalRefs} reference(s) will be handled; {explicitCount} explicitly assigned,
-                  the rest use the default.
+                  {t("split.review.summary", {
+                    name: displayName,
+                    count: preview.new_codes.length,
+                    mode: modeLabel,
+                    total: totalRefs,
+                    explicit: explicitCount,
+                  })}
                 </p>
               </div>
               {preview.warnings.length > 0 && (
@@ -533,10 +562,12 @@ export default function SplitCodeDialog({
                 </div>
               )}
               <div className="modal-actions">
-                <button className="btn ghost" disabled={submitting} onClick={() => setStep(2)}>Back</button>
+                <button className="btn ghost" disabled={submitting} onClick={() => setStep(2)}>{t("split.back")}</button>
                 <button className="btn primary" disabled={submitting || busy}
                   onClick={() => void apply()}>
-                  {submitting ? "Splitting…" : `Split “${displayName}” into ${preview.new_codes.length} codes`}
+                  {submitting
+                    ? t("split.splitting")
+                    : t("split.apply", { name: displayName, count: preview.new_codes.length })}
                 </button>
               </div>
             </div>

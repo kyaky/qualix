@@ -19,6 +19,7 @@ import {
   type CodeRow,
   type ReferenceRow,
 } from "./api";
+import { useI18n } from "./i18n";
 
 const PALETTE = [
   "#d9e8f5", "#f6dcd0", "#dff0d8", "#f3e3b5",
@@ -116,6 +117,7 @@ export default function CodebookPanel({
   onChanged, onNotice, onOpenSplit, onOpenExport, onOpenImport, onOpenSource,
   onPrivacyAdopted, privacySignal = 0,
 }: Props) {
+  const { t } = useI18n();
   const [tree, setTree] = useState<CodebookTree | null>(null);
   const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof apiV1.codingPrefs>> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -699,20 +701,20 @@ export default function CodebookPanel({
     const draft = draftRef.current; // latest draft, not the confirm-time one
     if (!selectedId || !draft || !primaryNode) return;
     if (!privacySyncedRef.current) {
-      throw new Error("Privacy data changed; wait for the refresh before saving.");
+      throw new Error(t("codebook.error.privacySaving"));
     }
     const owner = draftOwnerRef.current;
     if (owner && owner.rev !== privacyRevRef.current) {
-      throw new Error("Privacy data changed; review this code before saving.");
+      throw new Error(t("codebook.error.privacyReviewSave"));
     }
     if (expectedPrivacy !== undefined && expectedPrivacy !== privacyRevision) {
-      throw new Error("Privacy data changed; review this code before saving.");
+      throw new Error(t("codebook.error.privacyReviewSave"));
     }
     if (draftNodeRef.current !== selectedId) {
-      throw new Error("The drawer changed; review the code before saving.");
+      throw new Error(t("codebook.error.drawerChanged"));
     }
     const node = primaryNode;
-    if (!draft.name.trim()) throw new Error("Code name is required.");
+    if (!draft.name.trim()) throw new Error(t("codebook.error.codeNameRequired"));
     if (node.type === "folder") {
       const body: { name?: string; parent_id?: string | null } = {};
       if (draft.name.trim() !== node.name) body.name = draft.name.trim();
@@ -747,19 +749,19 @@ export default function CodebookPanel({
   const requestDrawerSwitch = (next: () => void) => {
     if (!dirty) { next(); return; }
     setConfirm({
-      title: "Discard unsaved changes?",
-      message: "The code properties have unsaved edits. Save them before switching, or discard the draft.",
+      title: t("codebook.confirm.discardTitle"),
+      message: t("codebook.confirm.discardBody"),
       actions: [
-        { label: "Save", kind: "primary", run: () => {
+        { label: t("codebook.action.save"), kind: "primary", run: () => {
           setConfirm(null);
           const rev = privacyRevision;
           const startId = selectedId;
           void act(async () => {
             await saveDraft(rev);
             if (draftNodeRef.current === startId) next();
-          }, "Code updated.");
+          }, t("codebook.notice.codeUpdated"));
         } },
-        { label: "Discard", kind: "danger", run: () => {
+        { label: t("codebook.action.discard"), kind: "danger", run: () => {
           setConfirm(null);
           if (!privacySyncedRef.current || draftNodeRef.current !== selectedId) {
             // Privacy changed while the confirmation was open: the drawer is
@@ -771,14 +773,14 @@ export default function CodebookPanel({
           }
           next();
         } },
-        { label: "Cancel", kind: "ghost", run: () => setConfirm(null) },
+        { label: t("codebook.action.cancel"), kind: "ghost", run: () => setConfirm(null) },
       ],
     });
   };
 
   const selectNode = (id: string, opts?: { additive?: boolean; range?: boolean }) => {
     if (!privacySyncedRef.current) {
-      showToast("Privacy data changed; wait for the refresh before opening codes.");
+      showToast(t("codebook.error.privacyOpen"));
       return;
     }
     requestDrawerSwitch(() => {
@@ -910,7 +912,7 @@ export default function CodebookPanel({
           name: value, expected_privacy_revision: privacyRevRef.current,
         });
       }
-    }, "Renamed.");
+    }, t("codebook.notice.renamed"));
   };
 
   // -- drag & drop ---------------------------------------------------------
@@ -931,7 +933,7 @@ export default function CodebookPanel({
     void act(async () => {
       if (source.type === "folder") {
         if (zone !== "inside" || !canDropInside(source, target)) {
-          throw new Error("Folders can only be dropped inside another folder.");
+          throw new Error(t("codebook.error.folderDropInside"));
         }
         await apiV1.updateItem(source.id, {
           parent_id: target.id,
@@ -940,7 +942,7 @@ export default function CodebookPanel({
         syncDraftParent(source.id, target.id);
       } else if (zone === "inside") {
         if (!canDropInside(source, target)) {
-          throw new Error("That drop target is not allowed.");
+          throw new Error(t("codebook.error.dropNotAllowed"));
         }
         await apiV1.moveCode(source.id, { parent_id: target.id });
         syncDraftParent(source.id, target.id);
@@ -949,13 +951,13 @@ export default function CodebookPanel({
         syncDraftParent(source.id,
           target.parent_id === undefined ? null : target.parent_id);
       }
-    }, `Moved “${source.name}”.`);
+    }, t("codebook.notice.moved", { name: source.name }));
   };
 
   // -- dialogs -------------------------------------------------------------
   const openCreate = (kind: "code" | "folder", parent?: string) => {
     if (!privacySyncedRef.current || drawerStaleRef.current) {
-      showToast("Privacy data changed; wait for the refresh before adding codes.");
+      showToast(t("codebook.error.privacyAdd"));
       return;
     }
     setCreateForm({
@@ -971,11 +973,11 @@ export default function CodebookPanel({
   const submitCreate = async (another: boolean) => {
     if (!createOpen) return;
     if (!privacySyncedRef.current) {
-      throw new Error("Privacy data changed; wait for the refresh before creating codes.");
+      throw new Error(t("codebook.error.privacyCreate"));
     }
     const startRev = privacyRevRef.current;
     const name = (createOpen.kind === "folder" ? createForm.folderName : createForm.name).trim();
-    if (!name) throw new Error("Enter a name.");
+    if (!name) throw new Error(t("codebook.error.enterName"));
     const parent = createForm.parent || null;
     let createdId = "";
     if (createOpen.kind === "folder") {
@@ -995,9 +997,7 @@ export default function CodebookPanel({
         || createForm.color;
       if (needsPatch && (startRev !== privacyRevRef.current
           || !privacySyncedRef.current)) {
-        throw new Error(
-          "Privacy data changed during creation; the code was created "
-          + "without its description/metadata. Review it before retrying.");
+        throw new Error(t("codebook.error.privacyCreatedMeta"));
       }
       if (needsPatch) {
         await apiV1.updateCode(createdId, {
@@ -1011,19 +1011,18 @@ export default function CodebookPanel({
       }
     }
     if (startRev !== privacyRevRef.current || !privacySyncedRef.current) {
-      throw new Error(
-        `Privacy data changed during creation; “${name}” was created but `
-        + "the form was not reopened. Wait for the refresh and review it.");
+      throw new Error(t("codebook.error.privacyCreatedReopen", { name }));
     }
     setCreateError(null);
     if (another && createOpen.kind === "code") {
       setCreateForm((f) => ({ ...f, name: "", description: "", nickname: "" }));
       setCreateOpen({ ...createOpen, another: true });
-      showToast(`Code “${name}” created.`);
+      showToast(t("codebook.notice.codeCreated", { name }));
     } else {
       setCreateOpen(null);
       showToast(createOpen.kind === "folder"
-        ? `Folder “${name}” created.` : `Code “${name}” created.`);
+        ? t("codebook.notice.folderCreated", { name })
+        : t("codebook.notice.codeCreated", { name }));
     }
     void createdId;
   };
@@ -1073,7 +1072,7 @@ export default function CodebookPanel({
       syncDraftParent(moveOpen.id, moveOpen.target || null);
     } else {
       const sibling = moveOpen.sibling;
-      if (!sibling) throw new Error("Choose a sibling for the new position.");
+      if (!sibling) throw new Error(t("codebook.error.chooseSibling"));
       await apiV1.moveCode(moveOpen.id, moveOpen.place === "before"
         ? { before: sibling } : { after: sibling });
       const sib = byId.get(sibling);
@@ -1082,7 +1081,7 @@ export default function CodebookPanel({
     const revOk = startRev === privacyRevRef.current
       && privacySyncedRef.current;
     setMoveOpen(null);
-    if (revOk) showToast(`Moved “${moveOpen.name}”.`);
+    if (revOk) showToast(t("codebook.notice.moved", { name: moveOpen.name }));
   };
 
   const fetchDeletePreview = (codeId: string, strategy: "delete_subtree" | "promote_children", reassign: string) => {
@@ -1122,10 +1121,10 @@ export default function CodebookPanel({
     const needsAutonomy = deletePreview.blockers.includes("autonomy_policy_references_codes");
     const hardBlockers = deletePreview.blockers.filter((b) =>
       !(b === "autonomy_policy_references_codes" && deleteOpen.autonomy));
-    if (hardBlockers.length > 0) throw new Error("Resolve blockers before deleting.");
+    if (hardBlockers.length > 0) throw new Error(t("codebook.error.resolveBlockers"));
     const canConfirm = deletePreview.can_delete || (
       deleteOpen.autonomy && needsAutonomy && hardBlockers.length === 0);
-    if (!canConfirm) throw new Error("Resolve blockers before deleting.");
+    if (!canConfirm) throw new Error(t("codebook.error.resolveBlockers"));
     await apiV1.deleteCode(deleteOpen.node.id, {
       strategy: deleteOpen.strategy,
       reassign_to: deleteOpen.strategy === "promote_children" && deleteOpen.reassign
@@ -1142,7 +1141,7 @@ export default function CodebookPanel({
     const revOk = startRev === privacyRevRef.current
       && privacySyncedRef.current;
     setDeleteOpen(null);
-    if (revOk) showToast(`Deleted “${deleteOpen.node.name}”.`, true);
+    if (revOk) showToast(t("codebook.notice.deleted", { name: deleteOpen.node.name }), true);
   };
 
   const mergeSourceIds = useMemo(() => {
@@ -1157,9 +1156,9 @@ export default function CodebookPanel({
   const runMergePreview = async () => {
     if (!mergeOpen) return;
     const target = mergeOpen.target;
-    if (!target) throw new Error("Choose a target code to merge into.");
+    if (!target) throw new Error(t("codebook.error.chooseMergeTarget"));
     const sources = mergeOpen.sources.filter((id) => id !== target);
-    if (!sources.length) throw new Error("Select at least one code to merge.");
+    if (!sources.length) throw new Error(t("codebook.error.selectMergeSource"));
     const signature = `${target}|${[...sources].sort().join(",")}`;
     mergeReqRef.current = signature;
     const previews = await Promise.all(sources.map((id) =>
@@ -1177,7 +1176,7 @@ export default function CodebookPanel({
   const submitMerge = async () => {
     if (!mergeOpen || !mergePreview) return;
     if (!privacySyncedRef.current) {
-      throw new Error("Privacy data changed; wait for the refresh before merging.");
+      throw new Error(t("codebook.error.privacyMerge"));
     }
     const startRev = privacyRevRef.current;
     const target = mergeOpen.target;
@@ -1187,7 +1186,10 @@ export default function CodebookPanel({
       for (let i = 0; i < rows.length; i += 1) {
         const row = rows[i];
         if (!row.can) {
-          throw new Error(`Cannot merge ${byId.get(row.source)?.name || row.source}: ${row.blockers.join(", ")}`);
+          throw new Error(t("codebook.merge.cannot", {
+            name: byId.get(row.source)?.name || row.source,
+            blockers: row.blockers.join(", "),
+          }));
         }
         // Verify the reviewed fingerprint before every apply.  Earlier merges
         // legitimately change the target, so later steps re-preview; but any
@@ -1198,7 +1200,10 @@ export default function CodebookPanel({
           reassign_to: target, child_conflict: "rename",
         });
         if (!fresh.can_delete) {
-          throw new Error(`Cannot merge ${byId.get(row.source)?.name || row.source}: ${fresh.blockers.join(", ")}`);
+          throw new Error(t("codebook.merge.cannot", {
+            name: byId.get(row.source)?.name || row.source,
+            blockers: fresh.blockers.join(", "),
+          }));
         }
         if (fresh.fingerprint !== row.fingerprint) {
           setMergePreview(rows
@@ -1208,15 +1213,12 @@ export default function CodebookPanel({
               warnings: fresh.warnings, blockers: fresh.blockers,
               can: fresh.can_delete, fingerprint: fresh.fingerprint,
             } : r)));
+          const changedName = byId.get(row.source)?.name || row.source;
           setMergePartial(
-            `Merge paused: “${byId.get(row.source)?.name || row.source}” or `
-            + "its target changed since the preview (fingerprint mismatch). "
-            + "Review the refreshed numbers below; unchanged steps keep "
-            + "their reviewed fingerprints."
+            t("codebook.merge.paused", { name: changedName })
             + (applied.length
-              ? ` ${applied.length} merge(s) already applied and removed `
-                + "from the list below; confirm again to merge the rest."
-              : " Confirm again to merge the remaining codes."));
+              ? t("codebook.merge.pausedApplied", { count: applied.length })
+              : t("codebook.merge.pausedRemain")));
           return;
         }
         await apiV1.deleteCode(row.source, {
@@ -1228,11 +1230,9 @@ export default function CodebookPanel({
     } catch (e) {
       if (applied.length) {
         setMergePreview(rows.filter((r) => !applied.includes(r.source)));
-        setMergePartial(
-          `${applied.length} of ${rows.length} merges completed before the `
-          + `failure (${errorText(e)}). The completed merges stay applied `
-          + "and were removed from the list; use the app toolbar Undo "
-          + "repeatedly to roll them back, then confirm again for the rest.");
+        setMergePartial(t("codebook.merge.partialFailure", {
+          applied: applied.length, total: rows.length, error: errorText(e),
+        }));
         return;
       }
       throw e;
@@ -1246,14 +1246,16 @@ export default function CodebookPanel({
     setMergePreview(null);
     setSelectedIds(new Set());
     if (revUnchanged) {
-      showToast(`Merged ${rows.length} code(s) into “${byId.get(target)?.name || target}”.`, true);
+      showToast(t("codebook.notice.merged", {
+        count: rows.length, name: byId.get(target)?.name || target,
+      }), true);
     }
   };
 
   const undoLast = async () => {
     await apiV1.undo();
     setToast(null);
-    onNotice("Change undone.");
+    onNotice(t("codebook.notice.changeUndone"));
   };
 
   // -- render helpers ------------------------------------------------------
@@ -1261,16 +1263,23 @@ export default function CodebookPanel({
     <div className="cb-count-block">
       <div className="cb-count-row">
         <span>{label}</span>
-        <strong>{fmt(c.references)} refs · {fmt(c.sources)} src</strong>
+        <strong>{t("codebook.counts.refsSrc", {
+          refs: fmt(c.references), sources: fmt(c.sources),
+        })}</strong>
       </div>
       <div className="meter" role="progressbar" aria-valuenow={Math.round(c.coverage * 100)}
-        aria-valuemin={0} aria-valuemax={100} aria-label={`${label} coverage`}>
+        aria-valuemin={0} aria-valuemax={100}
+        aria-label={t("codebook.counts.coverageAria", { label })}>
         <span style={{ width: pct(c.coded_chars, c.chars_total) }} />
       </div>
       <div className="muted small">
-        {fmt(c.coded_chars)} / {fmt(c.chars_total)} chars ({pct(c.coded_chars, c.chars_total)})
+        {t("codebook.counts.chars", {
+          coded: fmt(c.coded_chars),
+          total: fmt(c.chars_total),
+          pct: pct(c.coded_chars, c.chars_total),
+        })}
         {rollupAlso && c.descendant_codes !== undefined
-          ? ` · ${fmt(c.descendant_codes)} subcodes` : ""}
+          ? ` · ${t("codebook.counts.subcodes", { count: fmt(c.descendant_codes) })}` : ""}
       </div>
     </div>
   );
@@ -1365,7 +1374,9 @@ export default function CodebookPanel({
           <button
             type="button"
             className="cb-twist"
-            aria-label={expandedNow ? `Collapse ${node.name}` : `Expand ${node.name}`}
+            aria-label={expandedNow
+              ? t("codebook.tree.collapseAria", { name: node.name })
+              : t("codebook.tree.expandAria", { name: node.name })}
             disabled={!hasChildren}
             onClick={(e) => { e.stopPropagation(); toggleExpanded(node.id); }}
           >
@@ -1377,7 +1388,7 @@ export default function CodebookPanel({
               className="cb-rename"
               value={renaming.value}
               autoFocus
-              aria-label="New name"
+              aria-label={t("codebook.tree.newNameAria")}
               onChange={(e) => setRenaming({ id: node.id, value: e.target.value, rev: renaming.rev })}
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => {
@@ -1390,26 +1401,27 @@ export default function CodebookPanel({
           ) : (
             <span className="cb-name" title={node.path}>
               {highlight(node.name)}
-              {isFolder && <span className="muted small"> ({fmt(roll.descendant_codes ?? 0)} codes)</span>}
+              {isFolder && <span className="muted small"> {t("codebook.tree.folderCodes", { count: fmt(roll.descendant_codes ?? 0) })}</span>}
             </span>
           )}
           {node.nickname && <span className="cb-chip">{highlight(node.nickname)}</span>}
-          {node.role === "category" && <span className="cb-chip role" title="Category: codes its subcodes, never directly">category</span>}
-          {node.aggregate && <span className="cb-chip role" title="Includes subcodes by default in roll-ups">Σ</span>}
+          {node.role === "category" && <span className="cb-chip role" title={t("codebook.chip.categoryTitle")}>{t("codebook.role.category")}</span>}
+          {node.aggregate && <span className="cb-chip role" title={t("codebook.chip.aggregateTitle")}>Σ</span>}
           {node.description && <span className="cb-chip note" title={node.description}>✎</span>}
-          {favoriteSet.has(node.id) && <span className="cb-chip fav" title="Favourite">★</span>}
+          {favoriteSet.has(node.id) && <span className="cb-chip fav" title={t("codebook.chip.favouriteTitle")}>★</span>}
           {shortcutByCode.has(node.id) && (
-            <span className="cb-chip key" title={`Shortcut slot ${shortcutByCode.get(node.id)}`}>
+            <span className="cb-chip key"
+              title={t("codebook.chip.shortcutTitle", { slot: shortcutByCode.get(node.id) ?? "" })}>
               {shortcutByCode.get(node.id)}
             </span>
           )}
-          {node.system && <span className="cb-chip role" title="System protected">system</span>}
-          <span className="cb-counts" title="Direct references / including subcodes">
+          {node.system && <span className="cb-chip role" title={t("codebook.chip.systemTitle")}>{t("codebook.chip.system")}</span>}
+          <span className="cb-counts" title={t("codebook.tree.countsTitle")}>
             {fmt(own.references)}{roll.references !== own.references ? ` Σ${fmt(roll.references)}` : ""}
           </span>
           <span className="cb-actions">
             <button type="button" className="btn ghost compact" disabled={busyNow}
-              aria-label={`Rename ${node.name}`}
+              aria-label={t("codebook.action.renameAria", { name: node.name })}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!node.system && !node.readonly
@@ -1421,7 +1433,7 @@ export default function CodebookPanel({
             </button>
             {node.type === "code" && (
               <button type="button" className="btn ghost compact" disabled={busyNow}
-                aria-label={`Split ${node.name}`}
+                aria-label={t("codebook.action.splitAria", { name: node.name })}
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenSplit({
@@ -1437,19 +1449,19 @@ export default function CodebookPanel({
                     color_argb: node.color_argb,
                   });
                 }}>
-                Split
+                {t("codebook.action.split")}
               </button>
             )}
             <button type="button" className="btn ghost compact" disabled={busyNow}
-              aria-label={`Move ${node.name}`}
+              aria-label={t("codebook.action.moveAria", { name: node.name })}
               onClick={(e) => { e.stopPropagation(); openMove(node); }}>
-              Move
+              {t("codebook.action.move")}
             </button>
             {node.type === "code" && (
               <button type="button" className="btn ghost compact danger" disabled={busyNow}
-                aria-label={`Delete ${node.name}`}
+                aria-label={t("codebook.action.deleteAria", { name: node.name })}
                 onClick={(e) => { e.stopPropagation(); openDelete(node); }}>
-                Delete
+                {t("codebook.action.delete")}
               </button>
             )}
           </span>
@@ -1578,39 +1590,44 @@ export default function CodebookPanel({
     <div className={`page codebook-page ${active ? "" : "cb-inactive"}`}>
       <div className="page-head">
         <div>
-          <h2>Codebook</h2>
+          <h2>{t("codebook.heading")}</h2>
           <p className="muted">
-            {fmt(tree?.total ?? 0)} codes · {fmt(tree?.folders ?? 0)} folders
-            {tree && tree.total !== tree.codes_total ? ` (${fmt(tree.codes_total)} total)` : ""}
+            {t("codebook.summary.codesFolders", {
+              codes: fmt(tree?.total ?? 0), folders: fmt(tree?.folders ?? 0),
+            })}
+            {tree && tree.total !== tree.codes_total
+              ? t("codebook.summary.total", { count: fmt(tree.codes_total) }) : ""}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn primary" disabled={busyNow} onClick={() => openCreate("code")}>
-            + New code
+            {t("codebook.newCode")}
           </button>
           <button className="btn subtle" disabled={busyNow} onClick={() => openCreate("folder")}>
-            + New folder
+            {t("codebook.newFolder")}
           </button>
           <button className="btn subtle"
             disabled={busyNow || !privacySynced || mergeSourceIds.length < 1}
-            title={!privacySynced ? "Wait for the privacy refresh"
-              : mergeSourceIds.length < 1 ? "Select a code to merge"
-                : `Merge ${mergeSourceIds.map((id) => byId.get(id)?.name || id).join(", ")}`}
+            title={!privacySynced ? t("codebook.merge.waitPrivacy")
+              : mergeSourceIds.length < 1 ? t("codebook.merge.selectToMerge")
+                : t("codebook.merge.aria", {
+                  names: mergeSourceIds.map((id) => byId.get(id)?.name || id).join(", "),
+                })}
             onClick={() => {
               if (!privacySyncedRef.current) return;
               setMergePreview(null);
               setMergePartial(null);
               setMergeOpen({ target: "", sources: [...mergeSourceIds] });
             }}>
-            Merge…
+            {t("codebook.merge.button")}
           </button>
           <button className="btn subtle" disabled={busyNow} onClick={onOpenExport}>
-            Export
+            {t("codebook.action.export")}
           </button>
           <button className="btn subtle" disabled={busyNow} onClick={onOpenImport}>
-            Import
+            {t("codebook.action.import")}
           </button>
-          <button className="btn ghost" aria-label="Keyboard shortcuts"
+          <button className="btn ghost" aria-label={t("codebook.shortcuts.aria")}
             onClick={() => setHelpOpen(true)}>?</button>
         </div>
       </div>
@@ -1618,47 +1635,55 @@ export default function CodebookPanel({
       {error && (
         <div className="card cb-error" role="alert">
           <span>{error}</span>
-          <button className="btn subtle compact" onClick={() => void load()}>Retry</button>
+          <button className="btn subtle compact" onClick={() => void load()}>{t("codebook.retry")}</button>
         </div>
       )}
 
       <div className="cb-toolbar">
         <div className="search-box">
           <input
-            aria-label="Filter codes"
-            placeholder="Filter by name, path, nickname, description…"
+            aria-label={t("codebook.filter.aria")}
+            placeholder={t("codebook.filter.placeholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           {query && (
-            <button className="icon-btn" aria-label="Clear filter" onClick={() => setQuery("")}>×</button>
+            <button className="icon-btn" aria-label={t("codebook.filter.clearAria")} onClick={() => setQuery("")}>×</button>
           )}
         </div>
-        <span className="muted small">{fmt(filteredFlat.length)} of {fmt(tree?.flat.length ?? 0)} nodes</span>
+        <span className="muted small">{t("codebook.filter.count", {
+          shown: fmt(filteredFlat.length), total: fmt(tree?.flat.length ?? 0),
+        })}</span>
         <label className="cb-sort">
-          <span className="muted small">Sort</span>
+          <span className="muted small">{t("codebook.sort.label")}</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-            <option value="path">Path</option>
-            <option value="name">Name</option>
-            <option value="references">Usage</option>
+            <option value="path">{t("codebook.sort.path")}</option>
+            <option value="name">{t("codebook.sort.name")}</option>
+            <option value="references">{t("codebook.sort.usage")}</option>
           </select>
         </label>
-        <div className="cb-view-toggle" role="tablist" aria-label="View">
+        <div className="cb-view-toggle" role="tablist" aria-label={t("codebook.view.aria")}>
           <button className={view === "tree" ? "active" : ""} role="tab"
-            aria-selected={view === "tree"} onClick={() => setView("tree")}>Tree</button>
+            aria-selected={view === "tree"}
+            onClick={() => setView("tree")}>{t("codebook.view.tree")}</button>
           <button className={view === "table" ? "active" : ""} role="tab"
-            aria-selected={view === "table"} onClick={() => setView("table")}>Table</button>
+            aria-selected={view === "table"}
+            onClick={() => setView("table")}>{t("codebook.view.table")}</button>
         </div>
         <div className="cb-toolbar-spacer" />
-        <button className="btn ghost compact" disabled={busyNow} onClick={collapseAll}>Collapse all</button>
-        <button className="btn ghost compact" disabled={busyNow} onClick={expandAll}>Expand all</button>
+        <button className="btn ghost compact" disabled={busyNow}
+          onClick={collapseAll}>{t("codebook.tree.collapseAll")}</button>
+        <button className="btn ghost compact" disabled={busyNow}
+          onClick={expandAll}>{t("codebook.tree.expandAll")}</button>
       </div>
 
       {privacySynced && selectedIds.size > 1 && (
         <div className="card cb-selection">
-          <span>{selectedIds.size} selected: {selectedCodesLabel}</span>
+          <span>{t("codebook.selection.selected", {
+            count: selectedIds.size, names: selectedCodesLabel,
+          })}</span>
           <button className="btn ghost compact" onClick={() => setSelectedIds(new Set())}>
-            Clear selection
+            {t("codebook.selection.clear")}
           </button>
         </div>
       )}
@@ -1667,21 +1692,25 @@ export default function CodebookPanel({
         <div className="card cb-main">
           {!privacySynced ? (
             <div className="empty-state" role="status">
-              <h3>Privacy data changed</h3>
-              <p>The codebook is refreshing with the updated privacy data. Names and descriptions stay hidden until the refresh completes.</p>
+              <h3>{t("codebook.privacyChanged.title")}</h3>
+              <p>{t("codebook.privacyChanged.body")}</p>
               <div className="cb-empty-actions">
-                <button className="btn subtle" onClick={() => void load()}>Retry refresh</button>
+                <button className="btn subtle" onClick={() => void load()}>
+                  {t("codebook.privacyChanged.retry")}
+                </button>
               </div>
             </div>
           ) : loading && !tree ? (
-            <div className="muted">Loading codebook…</div>
+            <div className="muted">{t("codebook.loading")}</div>
           ) : !tree || tree.flat.length === 0 ? (
             <div className="empty-state">
-              <h3>No codes yet</h3>
-              <p>Create your first code, or import a codebook file.</p>
+              <h3>{t("codebook.empty.title")}</h3>
+              <p>{t("codebook.empty.body")}</p>
               <div className="cb-empty-actions">
-                <button className="btn primary" disabled={busyNow} onClick={() => openCreate("code")}>New code</button>
-                <button className="btn subtle" disabled={busyNow} onClick={onOpenImport}>Import codebook</button>
+                <button className="btn primary" disabled={busyNow}
+                  onClick={() => openCreate("code")}>{t("codebook.newCodeAction")}</button>
+                <button className="btn subtle" disabled={busyNow}
+                  onClick={onOpenImport}>{t("codebook.empty.import")}</button>
               </div>
             </div>
           ) : view === "tree" ? (
@@ -1689,7 +1718,7 @@ export default function CodebookPanel({
               <div className="cb-tree-virtual" ref={treeWrapRef}
                 data-testid="codebook-tree-virtual"
                 onScroll={(e) => setTreeScrollTop(e.currentTarget.scrollTop)}>
-                <ul role="tree" aria-label="Codebook" className="cb-tree"
+                <ul role="tree" aria-label={t("codebook.heading")} className="cb-tree"
                   onKeyDown={(e) => {
                     const target = e.target as HTMLElement;
                     if (target.tagName === "INPUT" || target.tagName === "TEXTAREA"
@@ -1708,7 +1737,7 @@ export default function CodebookPanel({
                 </ul>
               </div>
             ) : (
-              <ul role="tree" aria-label="Codebook" className="cb-tree"
+              <ul role="tree" aria-label={t("codebook.heading")} className="cb-tree"
                 onKeyDown={(e) => {
                   const target = e.target as HTMLElement;
                   if (target.tagName === "INPUT" || target.tagName === "TEXTAREA"
@@ -1729,22 +1758,24 @@ export default function CodebookPanel({
                 <thead>
                   <tr>
                     <th aria-sort={sort === "path" ? "ascending" : undefined}>
-                      <button className="th-sort" onClick={() => setSort("path")}>Code / path</button>
+                      <button className="th-sort"
+                        onClick={() => setSort("path")}>{t("codebook.table.codePath")}</button>
                     </th>
-                    <th>Role</th>
+                    <th>{t("codebook.field.role")}</th>
                     <th aria-sort={sort === "references" ? "descending" : undefined}>
-                      <button className="th-sort" onClick={() => setSort("references")}>Refs (own)</button>
+                      <button className="th-sort"
+                        onClick={() => setSort("references")}>{t("codebook.table.refsOwn")}</button>
                     </th>
-                    <th>Refs incl. subcodes</th>
-                    <th>Sources</th>
-                    <th>Coded chars</th>
-                    <th>Colour</th>
-                    <th>Nickname</th>
-                    <th>Aggregate</th>
-                    <th>Memo</th>
-                    <th>Modified</th>
+                    <th>{t("codebook.table.refsIncl")}</th>
+                    <th>{t("codebook.table.sources")}</th>
+                    <th>{t("codebook.table.codedChars")}</th>
+                    <th>{t("codebook.field.colour")}</th>
+                    <th>{t("codebook.field.nickname")}</th>
+                    <th>{t("codebook.table.aggregate")}</th>
+                    <th>{t("codebook.table.memo")}</th>
+                    <th>{t("codebook.table.modified")}</th>
                     <th>
-                      <span className="sr-only">Select</span>
+                      <span className="sr-only">{t("codebook.table.selectAria")}</span>
                     </th>
                   </tr>
                 </thead>
@@ -1764,7 +1795,7 @@ export default function CodebookPanel({
                         </span>
                         <span className="muted small block">{highlight(n.path)}</span>
                       </td>
-                      <td>{n.role === "category" ? "category" : "theme"}</td>
+                      <td>{n.role === "category" ? t("codebook.role.category") : t("codebook.role.theme")}</td>
                       <td>{fmt(n.counts.own.references)}</td>
                       <td>{fmt(n.counts.rollup.references)}</td>
                       <td>{fmt(n.counts.own.sources)}</td>
@@ -1775,7 +1806,7 @@ export default function CodebookPanel({
                       <td>{n.description ? "✎" : "—"}</td>
                       <td className="muted small">{n.modified_at?.slice(0, 10) || "—"}</td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" aria-label={`Select ${n.name}`}
+                        <input type="checkbox" aria-label={t("codebook.table.selectRowAria", { name: n.name })}
                           checked={selectedIds.has(n.id)}
                           onChange={() => selectNode(n.id, { additive: true })} />
                       </td>
@@ -1793,37 +1824,41 @@ export default function CodebookPanel({
         </div>
 
         {primaryNode && (
-          <aside className="card cb-drawer" aria-label="Code properties">
+          <aside className="card cb-drawer"
+            aria-label={primaryNode.type === "folder"
+              ? t("codebook.drawer.folderTitle") : t("codebook.drawer.codeTitle")}>
             <div className="cb-drawer-head">
-              <h3>{primaryNode.type === "folder" ? "Folder properties" : "Code properties"}</h3>
-              <button className="icon-btn" aria-label="Close properties"
+              <h3>{primaryNode.type === "folder"
+                ? t("codebook.drawer.folderTitle") : t("codebook.drawer.codeTitle")}</h3>
+              <button className="icon-btn" aria-label={t("codebook.drawer.closeAria")}
                 onClick={() => requestDrawerSwitch(() => setSelectedId(null))}>×</button>
             </div>
             {primaryNode.type === "code" && draft ? (
               <div className="cb-drawer-body">
                 <label className="field">
-                  <span>Name</span>
+                  <span>{t("codebook.field.name")}</span>
                   <input value={draft.name} disabled={primaryNode.system || primaryNode.readonly}
                     onChange={(e) => updateDraft({ ...draft, name: e.target.value })} />
                 </label>
                 <label className="field">
-                  <span>Nickname <span className="muted small">(short alias for quick coding)</span></span>
+                  <span>{t("codebook.field.nickname")} <span className="muted small">{t("codebook.field.nicknameHelp")}</span></span>
                   <input value={draft.nickname} maxLength={64}
                     onChange={(e) => updateDraft({ ...draft, nickname: e.target.value })} />
                 </label>
                 <label className="field">
-                  <span>Description / code memo <span className="muted small">({draft.description.length}/20000)</span></span>
+                  <span>{t("codebook.field.descriptionMemo")} <span className="muted small">{t("codebook.field.memoCount", { count: draft.description.length })}</span></span>
                   <textarea rows={6} maxLength={20000} value={draft.description}
                     onChange={(e) => updateDraft({ ...draft, description: e.target.value })} />
                 </label>
                 <div className="field">
-                  <span>Colour</span>
+                  <span>{t("codebook.field.colour")}</span>
                   <div className="cb-swatches">
                     <button type="button" className={`cb-swatch none ${draft.color === "" ? "active" : ""}`}
-                      aria-label="No colour" onClick={() => updateDraft({ ...draft, color: "" })}>×</button>
+                      aria-label={t("codebook.colour.noneAria")}
+                      onClick={() => updateDraft({ ...draft, color: "" })}>×</button>
                     {PALETTE.map((c) => (
                       <button key={c} type="button" className={`cb-swatch ${draft.color === c ? "active" : ""}`}
-                        style={{ background: c }} aria-label={`Colour ${c}`}
+                        style={{ background: c }} aria-label={t("codebook.colour.swatchAria", { colour: c })}
                         onClick={() => updateDraft({ ...draft, color: c })} />
                     ))}
                   </div>
@@ -1832,25 +1867,25 @@ export default function CodebookPanel({
                 </div>
                 <div className="cb-form-row">
                   <label className="field">
-                    <span>Role</span>
+                    <span>{t("codebook.field.role")}</span>
                     <select value={draft.role}
                       onChange={(e) => updateDraft({ ...draft, role: e.target.value as "theme" | "category" })}>
-                      <option value="theme">Theme (codable)</option>
-                      <option value="category">Category (organises subcodes)</option>
+                      <option value="theme">{t("codebook.role.themeCodable")}</option>
+                      <option value="category">{t("codebook.role.categoryOrganises")}</option>
                     </select>
                   </label>
                   <label className="field cb-check">
                     <input type="checkbox" disabled={draft.role === "category"}
                       checked={draft.aggregate && draft.role !== "category"}
                       onChange={(e) => updateDraft({ ...draft, aggregate: e.target.checked })} />
-                    <span>Aggregate subcodes</span>
+                    <span>{t("codebook.field.aggregateSubcodes")}</span>
                   </label>
                 </div>
                 <label className="field">
-                  <span>Parent</span>
+                  <span>{t("codebook.field.parent")}</span>
                   <select value={draft.parentId}
                     onChange={(e) => updateDraft({ ...draft, parentId: e.target.value })}>
-                    <option value="">Top level</option>
+                    <option value="">{t("codebook.field.topLevel")}</option>
                     {parentOptions.map((n) => (
                       <option key={n.id} value={n.id}>{n.path}</option>
                     ))}
@@ -1859,8 +1894,8 @@ export default function CodebookPanel({
                 {dirty && (
                   <div className="cb-dirty-actions">
                     <button className="btn primary compact" disabled={busyNow || drawerStale}
-                      onClick={() => void act(async () => { await saveDraft(); }, "Code updated.")}>
-                      Save
+                      onClick={() => void act(async () => { await saveDraft(); }, t("codebook.notice.codeUpdated"))}>
+                      {t("codebook.action.save")}
                     </button>
                     <button className="btn ghost compact" disabled={busyNow}
                       onClick={() => {
@@ -1869,19 +1904,21 @@ export default function CodebookPanel({
                         }
                         updateDraft(savedDraft ? { ...savedDraft } : null);
                       }}>
-                      Discard
+                      {t("codebook.action.discard")}
                     </button>
                   </div>
                 )}
                 <div className="cb-counts-section">
-                  {renderCounts("Own", detail?.counts?.own || primaryNode.counts.own)}
-                  {renderCounts("Incl. subcodes", detail?.counts?.rollup || primaryNode.counts.rollup, true)}
+                  {renderCounts(t("codebook.counts.own"),
+                    detail?.counts?.own || primaryNode.counts.own)}
+                  {renderCounts(t("codebook.counts.inclSubcodes"),
+                    detail?.counts?.rollup || primaryNode.counts.rollup, true)}
                 </div>
                 <div className="cb-refs">
-                  <h4>References {detail ? `(${fmt(detail.total_references)})` : ""}</h4>
-                  {!detail ? <div className="muted small">Loading references…</div>
+                  <h4>{t("codebook.refs.heading")} {detail ? `(${fmt(detail.total_references)})` : ""}</h4>
+                  {!detail ? <div className="muted small">{t("codebook.refs.loading")}</div>
                     : detail.references.length === 0 ? (
-                      <p className="muted small">No direct references.</p>
+                      <p className="muted small">{t("codebook.refs.empty")}</p>
                     ) : (
                       <>
                         <ul className="cb-ref-list">
@@ -1897,7 +1934,7 @@ export default function CodebookPanel({
                               <blockquote className="cb-ref-quote">{ref.coded_text}</blockquote>
                               <button className="btn ghost compact"
                                 onClick={() => onOpenSource(ref.source_id)}>
-                                Open source
+                                {t("codebook.refs.openSource")}
                               </button>
                             </li>
                           ))}
@@ -1905,7 +1942,9 @@ export default function CodebookPanel({
                         {detail.references.length > refsPage * 50 && (
                           <button className="btn subtle compact"
                             onClick={() => setRefsPage((p) => p + 1)}>
-                            Load more ({fmt(detail.references.length - refsPage * 50)} remaining)
+                            {t("codebook.refs.loadMore", {
+                              count: fmt(detail.references.length - refsPage * 50),
+                            })}
                           </button>
                         )}
                       </>
@@ -1918,18 +1957,20 @@ export default function CodebookPanel({
                     void navigator.clipboard?.writeText(path)
                       .then(() => {
                         if (privacySyncedRef.current && privacyRevRef.current === startRev) {
-                          showToast("Path copied.");
+                          showToast(t("codebook.notice.pathCopied"));
                         }
                       })
                       .catch(() => {
                         showToast(privacySyncedRef.current && privacyRevRef.current === startRev
-                          ? path : "Copy failed.");
+                          ? path : t("codebook.notice.copyFailed"));
                       });
                   }}>
-                    Copy path
+                    {t("codebook.action.copyPath")}
                   </button>
-                  <button className="btn subtle compact" disabled={busyNow || primaryNode.role === "category"}
-                    title={primaryNode.role === "category" ? "A category has no own references to split" : "Split into new codes"}
+                  <button className="btn subtle compact"
+                    disabled={busyNow || primaryNode.role === "category"}
+                    title={primaryNode.role === "category"
+                      ? t("codebook.split.categoryTitle") : t("codebook.split.title")}
                     onClick={() => onOpenSplit({
                       code_id: primaryNode.id, name: primaryNode.name,
                       hierarchical_name: primaryNode.path,
@@ -1942,30 +1983,32 @@ export default function CodebookPanel({
                       aggregate: primaryNode.aggregate,
                       color_argb: primaryNode.color_argb,
                     })}>
-                    Split…
+                    {t("codebook.action.splitEllipsis")}
                   </button>
                   <button className="btn danger compact" disabled={busyNow}
                     onClick={() => openDelete(primaryNode)}>
-                    Delete…
+                    {t("codebook.action.deleteEllipsis")}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="cb-drawer-body">
                 <p className="muted small">
-                  Folder roll-up: {fmt(primaryNode.counts.rollup.references)} references
-                  from {fmt(primaryNode.counts.rollup.descendant_codes ?? 0)} codes.
+                  {t("codebook.folder.rollup", {
+                    references: fmt(primaryNode.counts.rollup.references),
+                    codes: fmt(primaryNode.counts.rollup.descendant_codes ?? 0),
+                  })}
                 </p>
                 <label className="field">
-                  <span>Name</span>
+                  <span>{t("codebook.field.name")}</span>
                   <input value={draft?.name ?? primaryNode.name}
                     onChange={(e) => draft && updateDraft({ ...draft, name: e.target.value })} />
                 </label>
                 <label className="field">
-                  <span>Parent</span>
+                  <span>{t("codebook.field.parent")}</span>
                   <select value={draft?.parentId ?? (primaryNode.parent_id || "")}
                     onChange={(e) => draft && updateDraft({ ...draft, parentId: e.target.value })}>
-                    <option value="">Top level</option>
+                    <option value="">{t("codebook.field.topLevel")}</option>
                     {parentOptions.map((n) => (
                       <option key={n.id} value={n.id}>{n.path}</option>
                     ))}
@@ -1974,12 +2017,12 @@ export default function CodebookPanel({
                 {dirty && (
                   <div className="cb-dirty-actions">
                     <button className="btn primary compact" disabled={busyNow}
-                      onClick={() => void act(async () => { await saveDraft(); }, "Folder updated.")}>
-                      Save
+                      onClick={() => void act(async () => { await saveDraft(); }, t("codebook.notice.folderUpdated"))}>
+                      {t("codebook.action.save")}
                     </button>
                     <button className="btn ghost compact" disabled={busyNow}
                       onClick={() => updateDraft(savedDraft ? { ...savedDraft } : null)}>
-                      Discard
+                      {t("codebook.action.discard")}
                     </button>
                   </div>
                 )}
@@ -1989,15 +2032,15 @@ export default function CodebookPanel({
                   void navigator.clipboard?.writeText(path)
                     .then(() => {
                       if (privacySyncedRef.current && privacyRevRef.current === startRev) {
-                        showToast("Path copied.");
+                        showToast(t("codebook.notice.pathCopied"));
                       }
                     })
                     .catch(() => {
                       showToast(privacySyncedRef.current && privacyRevRef.current === startRev
-                        ? path : "Copy failed.");
+                        ? path : t("codebook.notice.copyFailed"));
                     });
                 }}>
-                  Copy path
+                  {t("codebook.action.copyPath")}
                 </button>
               </div>
             )}
@@ -2008,59 +2051,62 @@ export default function CodebookPanel({
       {createOpen && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setCreateOpen(null); }}>
           <div className="modal" role="dialog" aria-modal="true"
-            aria-label={createOpen.kind === "folder" ? "New folder" : "New code"}>
+            aria-label={createOpen.kind === "folder"
+              ? t("codebook.dialog.newFolder") : t("codebook.dialog.newCode")}>
             <div className="modal-head">
               <div>
-                <h2>{createOpen.kind === "folder" ? "New folder" : "New code"}</h2>
-                {createOpen.another && <p className="muted small">Create another code.</p>}
+                <h2>{createOpen.kind === "folder"
+                  ? t("codebook.dialog.newFolder") : t("codebook.dialog.newCode")}</h2>
+                {createOpen.another && <p className="muted small">{t("codebook.create.anotherHint")}</p>}
               </div>
-              <button className="icon-btn" aria-label="Close dialog" onClick={() => setCreateOpen(null)}>×</button>
+              <button className="icon-btn" aria-label={t("codebook.dialog.closeAria")}
+                onClick={() => setCreateOpen(null)}>×</button>
             </div>
             <div className="modal-body">
               {createOpen.kind === "folder" ? (
                 <label className="field">
-                  <span>Folder name</span>
+                  <span>{t("codebook.create.folderName")}</span>
                   <input autoFocus value={createForm.folderName}
                     onChange={(e) => setCreateForm({ ...createForm, folderName: e.target.value })} />
                 </label>
               ) : (
                 <>
                   <label className="field">
-                    <span>Name</span>
+                    <span>{t("codebook.field.name")}</span>
                     <input autoFocus value={createForm.name}
                       onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} />
                   </label>
                   <label className="field">
-                    <span>Parent</span>
+                    <span>{t("codebook.field.parent")}</span>
                     <select value={createForm.parent}
                       onChange={(e) => setCreateForm({ ...createForm, parent: e.target.value })}>
-                      <option value="">Top level</option>
+                      <option value="">{t("codebook.field.topLevel")}</option>
                       {(tree?.flat || []).map((n) => (
                         <option key={n.id} value={n.id}>{n.path}</option>
                       ))}
                     </select>
                   </label>
                   <label className="field">
-                    <span>Description / coding rules</span>
+                    <span>{t("codebook.create.description")}</span>
                     <textarea rows={3} value={createForm.description}
                       onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} />
                   </label>
                   <div className="cb-form-row">
                     <label className="field">
-                      <span>Nickname</span>
+                      <span>{t("codebook.field.nickname")}</span>
                       <input maxLength={64} value={createForm.nickname}
                         onChange={(e) => setCreateForm({ ...createForm, nickname: e.target.value })} />
                     </label>
                     <label className="field">
-                      <span>Role</span>
+                      <span>{t("codebook.field.role")}</span>
                       <select value={createForm.role}
                         onChange={(e) => setCreateForm({
                           ...createForm,
                           role: e.target.value as "theme" | "category",
                           aggregate: e.target.value === "category" ? false : createForm.aggregate,
                         })}>
-                        <option value="theme">Theme</option>
-                        <option value="category">Category</option>
+                        <option value="theme">{t("codebook.role.theme")}</option>
+                        <option value="category">{t("codebook.role.category")}</option>
                       </select>
                     </label>
                   </div>
@@ -2068,18 +2114,18 @@ export default function CodebookPanel({
                     <input type="checkbox" disabled={createForm.role === "category"}
                       checked={createForm.aggregate && createForm.role !== "category"}
                       onChange={(e) => setCreateForm({ ...createForm, aggregate: e.target.checked })} />
-                    <span>Include subcodes by default in roll-ups</span>
+                    <span>{t("codebook.create.aggregate")}</span>
                   </label>
                   <div className="field">
-                    <span>Colour</span>
+                    <span>{t("codebook.field.colour")}</span>
                     <div className="cb-swatches">
                       <button type="button" className={`cb-swatch none ${createForm.color === "" ? "active" : ""}`}
-                        aria-label="No colour"
+                        aria-label={t("codebook.colour.noneAria")}
                         onClick={() => setCreateForm({ ...createForm, color: "" })}>×</button>
                       {PALETTE.map((c) => (
                         <button key={c} type="button"
                           className={`cb-swatch ${createForm.color === c ? "active" : ""}`}
-                          style={{ background: c }} aria-label={`Colour ${c}`}
+                          style={{ background: c }} aria-label={t("codebook.colour.swatchAria", { colour: c })}
                           onClick={() => setCreateForm({ ...createForm, color: c })} />
                       ))}
                     </div>
@@ -2088,16 +2134,19 @@ export default function CodebookPanel({
               )}
               {createError && <p className="cb-error-text" role="alert">{createError}</p>}
               <div className="modal-actions">
-                <button className="btn ghost" onClick={() => setCreateOpen(null)}>Cancel</button>
+                <button className="btn ghost" onClick={() => setCreateOpen(null)}>{t("codebook.action.cancel")}</button>
                 {createOpen.kind === "code" && (
                   <button className="btn subtle" disabled={busyNow}
                     onClick={() => { void runCreate(true); }}>
-                    Create &amp; add another
+                    {t("codebook.create.andAnother")}
                   </button>
                 )}
                 <button className="btn primary" disabled={busyNow}
                   onClick={() => { void runCreate(false); }}>
-                  Create {createOpen.kind}
+                  {t("codebook.create.submit", {
+                    kind: createOpen.kind === "folder"
+                      ? t("codebook.kind.folder") : t("codebook.kind.code"),
+                  })}
                 </button>
               </div>
             </div>
@@ -2107,17 +2156,19 @@ export default function CodebookPanel({
 
       {moveOpen && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setMoveOpen(null); }}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Move item">
+          <div className="modal" role="dialog" aria-modal="true"
+            aria-label={t("codebook.move.dialogAria")}>
             <div className="modal-head">
-              <div><h2>Move “{moveOpen.name}”</h2></div>
-              <button className="icon-btn" aria-label="Close dialog" onClick={() => setMoveOpen(null)}>×</button>
+              <div><h2>{t("codebook.move.title", { name: moveOpen.name })}</h2></div>
+              <button className="icon-btn" aria-label={t("codebook.dialog.closeAria")}
+                onClick={() => setMoveOpen(null)}>×</button>
             </div>
             <div className="modal-body">
               <label className="field">
-                <span>Destination (folder or code)</span>
+                <span>{t("codebook.move.destination")}</span>
                 <select value={moveOpen.target}
                   onChange={(e) => setMoveOpen({ ...moveOpen, target: e.target.value, sibling: "" })}>
-                  <option value="">Top level</option>
+                  <option value="">{t("codebook.field.topLevel")}</option>
                   {moveTargetOptions.map((n) => (
                     <option key={n.id} value={n.id}>{n.path}</option>
                   ))}
@@ -2125,18 +2176,18 @@ export default function CodebookPanel({
               </label>
               {moveOpen.kind === "code" && moveOpen.target && (
                 <label className="field">
-                  <span>Position</span>
+                  <span>{t("codebook.move.position")}</span>
                   <select value={moveOpen.place}
                     onChange={(e) => setMoveOpen({
                       ...moveOpen,
                       place: e.target.value as "end" | "before" | "after",
                       sibling: "",
                     })}>
-                    <option value="end">At end</option>
+                    <option value="end">{t("codebook.move.atEnd")}</option>
                     {moveSiblingOptions.length > 0 && (
                       <>
-                        <option value="before">Before sibling…</option>
-                        <option value="after">After sibling…</option>
+                        <option value="before">{t("codebook.move.beforeSibling")}</option>
+                        <option value="after">{t("codebook.move.afterSibling")}</option>
                       </>
                     )}
                   </select>
@@ -2145,10 +2196,10 @@ export default function CodebookPanel({
               {moveOpen.kind === "code" && moveOpen.target
                 && (moveOpen.place === "before" || moveOpen.place === "after") && (
                   <label className="field">
-                    <span>Sibling</span>
+                    <span>{t("codebook.move.sibling")}</span>
                     <select value={moveOpen.sibling}
                       onChange={(e) => setMoveOpen({ ...moveOpen, sibling: e.target.value })}>
-                      <option value="">Choose…</option>
+                      <option value="">{t("codebook.choose")}</option>
                       {moveSiblingOptions.map((n) => (
                         <option key={n.id} value={n.id}>{n.name}</option>
                       ))}
@@ -2156,10 +2207,10 @@ export default function CodebookPanel({
                   </label>
                 )}
               <div className="modal-actions">
-                <button className="btn ghost" onClick={() => setMoveOpen(null)}>Cancel</button>
+                <button className="btn ghost" onClick={() => setMoveOpen(null)}>{t("codebook.action.cancel")}</button>
                 <button className="btn primary" disabled={busyNow}
                   onClick={() => void act(async () => { await submitMove(); })}>
-                  Move
+                  {t("codebook.action.move")}
                 </button>
               </div>
             </div>
@@ -2169,28 +2220,33 @@ export default function CodebookPanel({
 
       {deleteOpen && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setDeleteOpen(null); }}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Delete code">
+          <div className="modal" role="dialog" aria-modal="true"
+            aria-label={t("codebook.delete.dialogAria")}>
             <div className="modal-head">
               <div>
-                <h2>Delete “{deleteOpen.node.name}”</h2>
+                <h2>{t("codebook.delete.title", { name: deleteOpen.node.name })}</h2>
                 <p className="muted small">{deleteOpen.node.path}</p>
               </div>
-              <button className="icon-btn" aria-label="Close dialog" onClick={() => setDeleteOpen(null)}>×</button>
+              <button className="icon-btn" aria-label={t("codebook.dialog.closeAria")}
+                onClick={() => setDeleteOpen(null)}>×</button>
             </div>
             <div className="modal-body">
               {!deletePreview ? (
-                <p className="muted">Loading preview…</p>
+                <p className="muted">{t("codebook.delete.loading")}</p>
               ) : (
                 <>
                   <div className="cb-delete-summary">
-                    <span>{fmt(deletePreview.counts.children ?? 0)} subcodes</span>
-                    <span>{fmt(deletePreview.counts.references ?? 0)} references (from {fmt(deletePreview.counts.sources ?? 0)} sources)</span>
-                    {deletePreview.counts.matrices ? <span>{fmt(deletePreview.counts.matrices)} matrices</span> : null}
-                    {deletePreview.counts.framework_matrices ? <span>{fmt(deletePreview.counts.framework_matrices)} frameworks</span> : null}
-                    {deletePreview.counts.saved_queries ? <span>{fmt(deletePreview.counts.saved_queries)} saved queries</span> : null}
-                    {deletePreview.counts.sets ? <span>{fmt(deletePreview.counts.sets)} sets</span> : null}
-                    {deletePreview.counts.links ? <span>{fmt(deletePreview.counts.links)} links</span> : null}
-                    {deletePreview.counts.annotations ? <span>{fmt(deletePreview.counts.annotations)} annotations</span> : null}
+                    <span>{t("codebook.delete.subcodes", { count: fmt(deletePreview.counts.children ?? 0) })}</span>
+                    <span>{t("codebook.delete.references", {
+                      references: fmt(deletePreview.counts.references ?? 0),
+                      sources: fmt(deletePreview.counts.sources ?? 0),
+                    })}</span>
+                    {deletePreview.counts.matrices ? <span>{t("codebook.delete.matrices", { count: fmt(deletePreview.counts.matrices) })}</span> : null}
+                    {deletePreview.counts.framework_matrices ? <span>{t("codebook.delete.frameworks", { count: fmt(deletePreview.counts.framework_matrices) })}</span> : null}
+                    {deletePreview.counts.saved_queries ? <span>{t("codebook.delete.savedQueries", { count: fmt(deletePreview.counts.saved_queries) })}</span> : null}
+                    {deletePreview.counts.sets ? <span>{t("codebook.delete.sets", { count: fmt(deletePreview.counts.sets) })}</span> : null}
+                    {deletePreview.counts.links ? <span>{t("codebook.delete.links", { count: fmt(deletePreview.counts.links) })}</span> : null}
+                    {deletePreview.counts.annotations ? <span>{t("codebook.delete.annotations", { count: fmt(deletePreview.counts.annotations) })}</span> : null}
                   </div>
                   <div className="cb-strategy">
                     <label className="field cb-check">
@@ -2204,19 +2260,19 @@ export default function CodebookPanel({
                         }} />
                       <span>
                         {deleteOpen.strategy === "delete_subtree"
-                          ? "Delete this code and all subcodes"
-                          : "Delete only this code; keep subcodes"}
+                          ? t("codebook.delete.strategySubtree")
+                          : t("codebook.delete.strategyPromote")}
                       </span>
                     </label>
                     {deleteOpen.strategy === "promote_children" && (
                       <label className="field">
-                        <span>Move own references to</span>
+                        <span>{t("codebook.delete.reassignLabel")}</span>
                         <select value={deleteOpen.reassign}
                           onChange={(e) => {
                             setDeleteOpen({ ...deleteOpen, reassign: e.target.value });
                             refreshDeletePreview("promote_children", e.target.value);
                           }}>
-                          <option value="">Delete references (no target)</option>
+                          <option value="">{t("codebook.delete.reassignNone")}</option>
                           {reassignOptions.map((n) => (
                             <option key={n.id} value={n.id}>{n.path}</option>
                           ))}
@@ -2232,7 +2288,7 @@ export default function CodebookPanel({
                   {deletePreview.blockers.filter((b) =>
                     !(b === "autonomy_policy_references_codes" && deleteOpen.autonomy)).length > 0 && (
                       <div className="cb-blockers" role="alert">
-                        <strong>Blocked:</strong>
+                        <strong>{t("codebook.delete.blocked")}</strong>
                         <ul>
                           {deletePreview.blockers.map((b) => <li key={b}>{b}</li>)}
                         </ul>
@@ -2242,11 +2298,13 @@ export default function CodebookPanel({
                     <label className="field cb-check">
                       <input type="checkbox" checked={deleteOpen.autonomy}
                         onChange={(e) => setDeleteOpen({ ...deleteOpen, autonomy: e.target.checked })} />
-                      <span>Update AI autonomy policy (cannot be undone)</span>
+                      <span>{t("codebook.delete.autonomy")}</span>
                     </label>
                   )}
                   <div className="modal-actions">
-                    <button className="btn ghost" onClick={() => setDeleteOpen(null)}>Cancel</button>
+                    <button className="btn ghost" onClick={() => setDeleteOpen(null)}>
+                      {t("codebook.action.cancel")}
+                    </button>
                     <button className="btn danger"
                       disabled={busyNow || !(
                         deletePreview.can_delete || (
@@ -2254,8 +2312,10 @@ export default function CodebookPanel({
                           && deletePreview.blockers.every((b) =>
                             b === "autonomy_policy_references_codes")))}
                       onClick={() => void act(async () => { await submitDelete(); })}>
-                      Delete {fmt(deletePreview.counts.codes ?? 1)} code(s) and{" "}
-                      {fmt(deletePreview.counts.references ?? 0)} reference(s)
+                      {t("codebook.delete.confirm", {
+                        codes: fmt(deletePreview.counts.codes ?? 1),
+                        references: fmt(deletePreview.counts.references ?? 0),
+                      })}
                     </button>
                   </div>
                 </>
@@ -2267,23 +2327,26 @@ export default function CodebookPanel({
 
       {mergeOpen && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busyNow) setMergeOpen(null); }}>
-          <div className="modal wide" role="dialog" aria-modal="true" aria-label="Merge codes">
+          <div className="modal wide" role="dialog" aria-modal="true"
+            aria-label={t("codebook.merge.title")}>
             <div className="modal-head">
-              <div><h2>Merge codes</h2></div>
-              <button className="icon-btn" aria-label="Close dialog" disabled={busyNow}
+              <div><h2>{t("codebook.merge.title")}</h2></div>
+              <button className="icon-btn" aria-label={t("codebook.dialog.closeAria")} disabled={busyNow}
                 onClick={() => setMergeOpen(null)}>×</button>
             </div>
             <div className="modal-body">
-              <p className="muted small">Sources: {selectedCodesLabel || "—"}</p>
+              <p className="muted small">{t("codebook.merge.sources", {
+                names: selectedCodesLabel || "-",
+              })}</p>
               <label className="field">
-                <span>Target code</span>
+                <span>{t("codebook.merge.target")}</span>
                 <select value={mergeOpen.target} disabled={busyNow || Boolean(mergePreview)}
                   onChange={(e) => {
                     setMergeOpen({ ...mergeOpen, target: e.target.value });
                     setMergePreview(null);
                     setMergePartial(null);
                   }}>
-                  <option value="">Choose…</option>
+                  <option value="">{t("codebook.choose")}</option>
                   {mergeTargetOptions.map((n) => (
                     <option key={n.id} value={n.id}>{n.path}</option>
                   ))}
@@ -2291,30 +2354,35 @@ export default function CodebookPanel({
               </label>
               {mergePartial && (
                 <div className="cb-blockers" role="alert">
-                  <strong>Partial merge:</strong>
+                  <strong>{t("codebook.merge.partialTitle")}</strong>
                   <p>{mergePartial}</p>
                   <button className="btn ghost compact" disabled={busyNow}
                     onClick={() => { setMergeOpen(null); setMergePreview(null); setMergePartial(null); }}>
-                    Close
+                    {t("codebook.action.close")}
                   </button>
                 </div>
               )}
               {!mergePreview ? (
                 <button className="btn subtle" disabled={busyNow || !mergeOpen.target}
                   onClick={() => void act(async () => { await runMergePreview(); })}>
-                  Preview merge
+                  {t("codebook.merge.preview")}
                 </button>
               ) : (
                 <>
                   {mergePartial && (
                     <div className="cb-blockers" role="alert">
-                      <strong>Merge paused:</strong>
+                      <strong>{t("codebook.merge.pausedTitle")}</strong>
                       <p>{mergePartial}</p>
                     </div>
                   )}
                   <table className="cb-table">
                     <thead>
-                      <tr><th>Source</th><th>Refs</th><th>Children</th><th>Status</th></tr>
+                      <tr>
+                        <th>{t("codebook.merge.colSource")}</th>
+                        <th>{t("codebook.merge.colRefs")}</th>
+                        <th>{t("codebook.merge.colChildren")}</th>
+                        <th>{t("codebook.merge.colStatus")}</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {mergePreview.map((row) => (
@@ -2322,7 +2390,11 @@ export default function CodebookPanel({
                           <td>{byId.get(row.source)?.name || row.source}</td>
                           <td>{fmt(row.counts.references ?? 0)}</td>
                           <td>{fmt(row.counts.children ?? 0)}</td>
-                          <td>{row.can ? "ready" : `blocked: ${row.blockers.join(", ")}`}</td>
+                          <td>{row.can
+                            ? t("codebook.merge.statusReady")
+                            : t("codebook.merge.statusBlocked", {
+                              blockers: row.blockers.join(", "),
+                            })}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -2330,12 +2402,12 @@ export default function CodebookPanel({
                   <div className="modal-actions">
                     <button className="btn ghost" disabled={busyNow}
                       onClick={() => { setMergeOpen(null); setMergePreview(null); setMergePartial(null); }}>
-                      Cancel
+                      {t("codebook.action.cancel")}
                     </button>
                     <button className="btn primary"
                       disabled={busyNow || !mergePreview.every((r) => r.can)}
                       onClick={() => { void act(async () => { await submitMerge(); }); }}>
-                      Merge {mergeSources.length} code(s)
+                      {t("codebook.merge.confirm", { count: mergeSources.length })}
                     </button>
                   </div>
                 </>
@@ -2347,25 +2419,27 @@ export default function CodebookPanel({
 
       {helpOpen && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setHelpOpen(false); }}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+          <div className="modal" role="dialog" aria-modal="true"
+            aria-label={t("codebook.shortcuts.aria")}>
             <div className="modal-head">
-              <div><h2>Codebook keyboard shortcuts</h2></div>
-              <button className="icon-btn" aria-label="Close dialog" onClick={() => setHelpOpen(false)}>×</button>
+              <div><h2>{t("codebook.shortcuts.title")}</h2></div>
+              <button className="icon-btn" aria-label={t("codebook.dialog.closeAria")}
+                onClick={() => setHelpOpen(false)}>×</button>
             </div>
             <div className="modal-body">
               <table className="cb-table">
                 <tbody>
-                  <tr><td>↑ / ↓</td><td>Move focus</td></tr>
-                  <tr><td>→ / ←</td><td>Expand / collapse (or move)</td></tr>
-                  <tr><td>Home / End</td><td>First / last row</td></tr>
-                  <tr><td>Enter</td><td>Select and open properties</td></tr>
-                  <tr><td>F2</td><td>Rename inline</td></tr>
-                  <tr><td>Delete</td><td>Delete code (opens dialog)</td></tr>
-                  <tr><td>Space</td><td>Toggle selection</td></tr>
-                  <tr><td>Ctrl/⌘+M</td><td>Move dialog</td></tr>
-                  <tr><td>Ctrl/⌘+click</td><td>Add to selection</td></tr>
-                  <tr><td>Shift+click</td><td>Range selection</td></tr>
-                  <tr><td>Escape</td><td>Clear selection</td></tr>
+                  <tr><td>↑ / ↓</td><td>{t("codebook.shortcuts.moveFocus")}</td></tr>
+                  <tr><td>→ / ←</td><td>{t("codebook.shortcuts.expandCollapse")}</td></tr>
+                  <tr><td>Home / End</td><td>{t("codebook.shortcuts.firstLast")}</td></tr>
+                  <tr><td>Enter</td><td>{t("codebook.shortcuts.selectOpen")}</td></tr>
+                  <tr><td>F2</td><td>{t("codebook.shortcuts.rename")}</td></tr>
+                  <tr><td>Delete</td><td>{t("codebook.shortcuts.delete")}</td></tr>
+                  <tr><td>Space</td><td>{t("codebook.shortcuts.toggleSelection")}</td></tr>
+                  <tr><td>Ctrl/⌘+M</td><td>{t("codebook.shortcuts.move")}</td></tr>
+                  <tr><td>Ctrl/⌘+click</td><td>{t("codebook.shortcuts.addSelection")}</td></tr>
+                  <tr><td>Shift+click</td><td>{t("codebook.shortcuts.rangeSelection")}</td></tr>
+                  <tr><td>Escape</td><td>{t("codebook.shortcuts.clearSelection")}</td></tr>
                 </tbody>
               </table>
             </div>
@@ -2379,10 +2453,10 @@ export default function CodebookPanel({
             <span>{toast.msg}</span>
             {toast.undo && (
               <button className="btn ghost compact" onClick={() => void act(async () => { await undoLast(); })}>
-                Undo
+                {t("codebook.action.undo")}
               </button>
             )}
-            <button className="banner-close" aria-label="Dismiss notification"
+            <button className="banner-close" aria-label={t("codebook.notice.dismissAria")}
               onClick={() => setToast(null)}>×</button>
           </div>
         </div>,

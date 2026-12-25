@@ -31,6 +31,8 @@ def test_catalogs_are_complete_and_interpolation_parity():
     for key, value in en.items():
         assert isinstance(value, str) and value.strip(), key
         assert isinstance(zh[key], str) and zh[key].strip(), key
+        assert "\u2014" not in value and "\u2013" not in value, key
+        assert "\u2014" not in zh[key] and "\u2013" not in zh[key], key
     for key in en:
         assert set(PLACEHOLDER.findall(en[key])) == set(PLACEHOLDER.findall(zh[key])), key
     # Shared keys required by the desktop menu, React shell, dataset grid and

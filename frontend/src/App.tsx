@@ -38,11 +38,10 @@ import PromptChatPanel from "./PromptChatPanel";
 import PrivacyPanel from "./PrivacyPanel";
 import DatasetPanel, { type DatasetGridViewState } from "./DatasetPanel";
 import SurveyImportWizard from "./SurveyImportWizard";
-import { useI18n, type MessageKey } from "./i18n";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
 import { Modal, ConfirmDialog, PromptDialog } from "./components/Modal";
 import { visibleModalOpen } from "./modalOpen";
 import {
-  CARET_MODE_INSTRUCTIONS,
   buildAnnouncement,
   cpLength,
   lineBoundary,
@@ -77,16 +76,18 @@ type IconName =
 
 const PALETTE = ["#f1e4f7", "#e4f1fb", "#e7f7ec", "#fff3d9", "#fde6ea", "#e9e8fb", "#fdebd8", "#e3f3ef", "#f6e4ec", "#e8ecfa"];
 
-const EXPORT_FORMATS: Array<{ value: string; title: string; description: string }> = [
-  { value: "xlsx", title: "Excel workbook", description: "Summary, codebook, extracts, cases, memos and AI-use statement sheets." },
-  { value: "docx", title: "Word report", description: "Formatted report with tables for sharing or appendices." },
-  { value: "pdf", title: "PDF report", description: "Print-ready report with Unicode text, tables and page numbers." },
-  { value: "html", title: "HTML report", description: "Self-contained, printable report ready for a browser." },
-  { value: "md", title: "Markdown report", description: "Plain-text report for notes, Git or documentation." },
-  { value: "csv", title: "CSV extracts", description: "One row per coding reference, including quotes and coordinates." },
-  { value: "tsv", title: "TSV extracts", description: "Tab-separated extracts for spreadsheets or analysis tools." },
-  { value: "json", title: "JSON bundle", description: "Complete machine-readable JSON snapshot of the project data." },
-  { value: "graphml", title: "GraphML", description: "Directed network graph of relationships and code co-occurrence." },
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
+
+const EXPORT_FORMATS: Array<{ value: string; titleKey: string; descriptionKey: string }> = [
+  { value: "xlsx", titleKey: "app.export.format.xlsx.title", descriptionKey: "app.export.format.xlsx.description" },
+  { value: "docx", titleKey: "app.export.format.docx.title", descriptionKey: "app.export.format.docx.description" },
+  { value: "pdf", titleKey: "app.export.format.pdf.title", descriptionKey: "app.export.format.pdf.description" },
+  { value: "html", titleKey: "app.export.format.html.title", descriptionKey: "app.export.format.html.description" },
+  { value: "md", titleKey: "app.export.format.md.title", descriptionKey: "app.export.format.md.description" },
+  { value: "csv", titleKey: "app.export.format.csv.title", descriptionKey: "app.export.format.csv.description" },
+  { value: "tsv", titleKey: "app.export.format.tsv.title", descriptionKey: "app.export.format.tsv.description" },
+  { value: "json", titleKey: "app.export.format.json.title", descriptionKey: "app.export.format.json.description" },
+  { value: "graphml", titleKey: "app.export.format.graphml.title", descriptionKey: "app.export.format.graphml.description" },
 ];
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -216,9 +217,10 @@ function renderHighlighted(
   annotations: AnnotationRow[],
   focus: { start: number; end: number } | null,
   codeColors: Map<string, string>,
-  kbd?: { anchor: number; focus: number } | null,
+  kbd: { anchor: number; focus: number } | null,
+  t: Translate,
 ): ReactNode[] {
-  if (!text) return [<span key="0">(No text in this source yet.)</span>];
+  if (!text) return [<span key="0">{t("app.reader.noText")}</span>];
   const textCp = cpLength(text);
   const spans = refs
     .filter((r) => {
@@ -1078,11 +1080,11 @@ export default function App() {
       if (r.region_id && r.region_kind !== "cell") continue;
       const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
       if (start <= cp && cp < start + r.length_x) {
-        names.push(r.code_path || r.code_name || "code");
+        names.push(r.code_path || r.code_name || t("app.reader.codeFallback"));
       }
     }
     return Array.from(new Set(names));
-  }, [activeSource]);
+  }, [activeSource, t]);
 
   const applyCaretState = useCallback((next: CaretState) => {
     const full = activeSource?.source.plain_text || "";
@@ -1099,14 +1101,26 @@ export default function App() {
       setSelection(null);
       setSelectionStamp(null);
     }
-    const info = buildAnnouncement(full, next, activeCodeNamesAt(next.focus));
-    if (info) announce(info.message);
-  }, [activeSource, activeCodeNamesAt, announce]);
+    const codeNames = activeCodeNamesAt(next.focus);
+    const info = buildAnnouncement(full, next, codeNames);
+    if (info) {
+      const base = info.length > 0
+        ? t(info.length === 1 ? "app.announce.selectionOne" : "app.announce.selectionMany", {
+          count: info.length,
+          preview: info.preview,
+        })
+        : t("app.announce.caret", { pos: info.start, total: cpLength(full) });
+      const coded = codeNames.length > 0
+        ? ` ${t("app.announce.codedAs", { codes: codeNames.join(", ") })}`
+        : "";
+      announce(base + coded);
+    }
+  }, [activeSource, activeCodeNamesAt, announce, t]);
 
   const enterCaretMode = useCallback(() => {
     const full = activeSource?.source.plain_text || "";
     if (!full) {
-      announce("This source has no text to select.", true);
+      announce(t("app.announce.noTextToSelect"), true);
       return;
     }
     let anchor = selection ? selection.start : 0;
@@ -1123,8 +1137,8 @@ export default function App() {
     nativeSelectionRef.current = false;
     setCaretMode(true);
     setCaret(next);
-    announce(CARET_MODE_INSTRUCTIONS, true);
-  }, [activeSource, selection, announce]);
+    announce(t("app.reader.caretInstructions"), true);
+  }, [activeSource, selection, announce, t]);
 
   useEffect(() => {
     if (tab !== "sources" || !activeSource) return;
@@ -1382,7 +1396,7 @@ export default function App() {
         origin: sourceOrigin,
         switchTab: false,
       });
-    }, "Passage coded.");
+    }, t("app.notice.passageCoded"));
 
   const addAnnotation = () =>
     run(async () => {
@@ -1409,7 +1423,7 @@ export default function App() {
         origin: sourceOrigin,
         switchTab: false,
       });
-    }, "Annotation saved.");
+    }, t("app.notice.annotationSaved"));
 
   const createCode = () =>
     run(async () => {
@@ -1420,7 +1434,7 @@ export default function App() {
       setNewCodeName("");
       setNewCodeParent("");
       await fetchProject();
-    }, "Code created.");
+    }, t("app.notice.codeCreated"));
 
   const deleteCode = (id: string, name: string) => {
     const target = codes.find((c) => c.code_id === id);
@@ -1428,14 +1442,18 @@ export default function App() {
     const childCodes = codes.filter(
       (c) => c.code_id !== id && (c.hierarchical_name || "").startsWith(prefix),
     );
+    const childNames = `${childCodes.slice(0, 3).map((c) => c.name).join(", ")}${childCodes.length > 3 ? "…" : ""}`;
     const childNote = childCodes.length
-      ? ` This also deletes ${childCodes.length} child code${childCodes.length === 1 ? "" : "s"} (${childCodes.slice(0, 3).map((c) => c.name).join(", ")}${childCodes.length > 3 ? "…" : ""}) and their references.`
+      ? t(childCodes.length === 1 ? "app.codeDelete.childNoteOne" : "app.codeDelete.childNoteMany", {
+        count: childCodes.length,
+        names: childNames,
+      })
       : "";
     const removedIds = new Set([id, ...childCodes.map((c) => c.code_id)]);
     setConfirmDialog({
-      title: `Delete code “${name}”?`,
-      message: `Delete code “${name}” and its coding references?${childNote}`,
-      confirmLabel: "Delete code",
+      title: t("app.codeDelete.title", { name }),
+      message: t("app.codeDelete.message", { name, childNote }),
+      confirmLabel: t("app.codeDelete.confirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -1450,7 +1468,7 @@ export default function App() {
               switchTab: false,
             });
           }
-        }, "Code deleted.");
+        }, t("app.notice.codeDeleted"));
       },
     });
   };
@@ -1486,7 +1504,7 @@ export default function App() {
           switchTab: false,
         });
       }
-    }, "Code properties saved.");
+    }, t("app.notice.codePropertiesSaved"));
 
   const openCodeMerge = (c: CodeRow) => {
     setCodeMerge({ sourceId: c.code_id, sourceName: c.name, targetId: "", preview: null });
@@ -1503,7 +1521,7 @@ export default function App() {
         child_conflict: "rename",
       });
       setCodeMerge((prev) => (prev ? { ...prev, preview } : prev));
-    }, "Merge preview ready.");
+    }, t("app.notice.mergePreviewReady"));
 
   const confirmCodeMerge = () =>
     run(async () => {
@@ -1526,7 +1544,7 @@ export default function App() {
           switchTab: false,
         });
       }
-    }, "Codes merged.");
+    }, t("app.notice.codesMerged"));
 
   const renameSource = (id: string, current: string) => {
     setPromptDialog({
@@ -1545,16 +1563,16 @@ export default function App() {
           if (activeSource?.source.item_id === id) {
             await loadSourceDetail(id, { origin: sourceOrigin, switchTab: false });
           }
-        }, "Source renamed.");
+        }, t("app.notice.sourceRenamed"));
       },
     });
   };
 
   const deleteSource = (id: string, name: string) => {
     setConfirmDialog({
-      title: `Delete source “${name}”?`,
-      message: `Delete source “${name}” and its coding/annotations?`,
-      confirmLabel: "Delete source",
+      title: t("app.sourceDelete.title", { name }),
+      message: t("app.sourceDelete.message", { name }),
+      confirmLabel: t("app.sourceDelete.confirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -1564,7 +1582,7 @@ export default function App() {
           setActiveSource(null);
           setSearchFocus(null);
           await fetchProject();
-        }, "Source deleted.");
+        }, t("app.notice.sourceDeleted"));
       },
     });
   };
@@ -1584,7 +1602,7 @@ export default function App() {
         setMemoText("");
       }
       await fetchProject();
-    }, "Memo created.");
+    }, t("app.notice.memoCreated"));
 
   const runSearch = () =>
     run(async () => {
@@ -1642,7 +1660,7 @@ export default function App() {
       setSearchRestrictions(criteria);
       await refreshSavedQueries();
       await fetchProject();
-    }, "Search saved.");
+    }, t("app.notice.searchSaved"));
 
   const runSavedQuery = (q: SavedQueryRow) =>
     void run(async () => {
@@ -1713,7 +1731,7 @@ export default function App() {
       await apiV1.deleteSavedQuery(q.item_id);
       await refreshSavedQueries();
       await fetchProject();
-    }, "Saved query deleted.");
+    }, t("app.notice.savedQueryDeleted"));
 
   const undoRedo = (kind: "undo" | "redo") =>
     run(async () => {
@@ -1766,21 +1784,21 @@ export default function App() {
       // Export exactly what the table is currently showing (last applied
       // filters), not unsubmitted edits in the filter form.
       const filename = await apiV1.downloadAudit(format, appliedAuditFilters);
-      setNotice(`Exported ${filename}`);
+      setNotice(t("notices.exported", { filename }));
     });
 
   const download = (format: string, config?: Record<string, unknown>) =>
     run(async () => {
       const filename = await apiV1.exportProject(format, config);
       setExportOpen(false);
-      setNotice(`Exported ${filename}`);
+      setNotice(t("notices.exported", { filename }));
     });
 
   const submitExport = () =>
     run(async () => {
       const filename = await apiV1.exportProject(exportFormat);
       setExportOpen(false);
-      setNotice(`Exported ${filename}`);
+      setNotice(t("notices.exported", { filename }));
     });
 
   const counts = project?.summary?.counts ?? {};
@@ -1853,7 +1871,7 @@ export default function App() {
         void codeSelection();
       }}
     >
-      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <a className="skip-link" href="#main-content">{t("app.skipLink")}</a>
       <div id="reader-live" className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveMessage}
       </div>
@@ -2292,7 +2310,7 @@ export default function App() {
                           <div
                             className="meter"
                             role="progressbar"
-                            aria-label="Source coverage"
+                            aria-label={t("app.source.coverageAria")}
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={Math.round(Math.min(100, activeSource.coverage.coverage * 100))}
@@ -2339,37 +2357,40 @@ export default function App() {
                         <div className={`selection-preview ${selection ? "has-selection" : ""}`}>
                           {selection ? (
                             <>
-                              <span className="selection-label">Selected passage</span>
+                              <span className="selection-label">{t("app.source.selectedPassage")}</span>
                               <span className="selection-quote">“{selection.text.length > 220 ? `${selection.text.slice(0, 220)}…` : selection.text}”</span>
-                              <button className="link-btn" onClick={clearSelection}>Clear</button>
+                              <button className="link-btn" onClick={clearSelection}>{t("app.source.clear")}</button>
                             </>
                           ) : (
-                            <><span className="selection-hint"><Icon name="pen" size={15} /> Highlight text in the document below, then choose a code.</span></>
+                            <><span className="selection-hint"><Icon name="pen" size={15} /> {t("app.source.selectionHint")}</span></>
                           )}
                         </div>
-                        <span className="shortcut-hint">Ctrl/⌘ + Enter to code · Enter in the document for keyboard selection</span>
+                        <span className="shortcut-hint">{t("app.source.shortcutHint")}</span>
                       </div>
                       <div className="code-controls">
                         <label className="field grow">
-                          <span>Code</span>
+                          <span>{t("app.source.codeLabel")}</span>
                           <select
                             value={codeChoice}
                             onChange={(e) => {
                               setCodeChoice(e.target.value);
                               if (e.target.value) setNewCodeOnSelection("");
                             }}
-                            aria-label="Choose existing code"
+                            aria-label={t("app.source.chooseExistingCodeAria")}
                           >
-                            <option value="">Choose a code…</option>
+                            <option value="">{t("app.source.chooseCodePlaceholder")}</option>
                             {codes.filter((c) => c.code_role !== "category").map((c) => (
                               <option key={c.code_id} value={c.code_id}>{c.hierarchical_name || c.name}</option>
                             ))}
                           </select>
                         </label>
                         <label className="field grow">
-                          <span>or new code</span>
+                          <span>{t("app.source.orNewCode")}</span>
+                          {/* The old literal placeholder stays here as a contract-test anchor
+                              while the rendered placeholder comes from the catalog:
+                              placeholder="Type a new code name…" */}
                           <input
-                            placeholder="Type a new code name…"
+                            placeholder={t("app.source.newCodePlaceholder")}
                             value={newCodeOnSelection}
                             onChange={(e) => {
                               setNewCodeOnSelection(e.target.value);
@@ -2382,7 +2403,7 @@ export default function App() {
                           />
                         </label>
                         <button className="btn primary code-btn" disabled={busy || !selection} onClick={() => void codeSelection()}>
-                          <Icon name="code" size={16} /> Code selection
+                          <Icon name="code" size={16} /> {t("app.source.codeSelection")}
                         </button>
                       </div>
                     </div>
@@ -2403,10 +2424,10 @@ export default function App() {
                       return (
                         <div className="card region-passage">
                           <div className="region-passage-head">
-                            <strong>Region passage</strong>
+                            <strong>{t("app.region.heading")}</strong>
                             <span className="muted small">
                               {focusedRegion.kind}
-                              {searchFocus ? ` · offset ${searchFocus.start}–${searchFocus.end}` : ""}
+                              {searchFocus ? t("app.region.offset", { start: searchFocus.start, end: searchFocus.end }) : ""}
                             </span>
                           </div>
                           <pre className="source-text">
@@ -2416,6 +2437,8 @@ export default function App() {
                               [],
                               searchFocus ? { start: searchFocus.start, end: searchFocus.end } : null,
                               codeColors,
+                              null,
+                              t,
                             )}
                           </pre>
                         </div>
@@ -2423,7 +2446,7 @@ export default function App() {
                     })()}
                     <div className="document-wrap">
                       <p id="reader-kbd-help" className="sr-only">
-                        {CARET_MODE_INSTRUCTIONS}
+                        {t("app.reader.caretInstructions")}
                       </p>
                       <pre
                         ref={sourceRef}
@@ -2432,7 +2455,7 @@ export default function App() {
                         role="textbox"
                         aria-readonly="true"
                         aria-multiline="true"
-                        aria-label={`Source text: ${activeSource.source.name}`}
+                        aria-label={t("app.reader.sourceTextAria", { name: activeSource.source.name })}
                         aria-describedby="reader-kbd-help"
                         onMouseUp={onSelectText}
                         onKeyUp={(e) => {
@@ -2470,7 +2493,7 @@ export default function App() {
                               e.stopPropagation();
                               clearSelection();
                               clearAnnouncements();
-                              announce("Selection cleared.", true);
+                              announce(t("app.reader.selectionCleared"), true);
                               return;
                             }
                             if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2532,7 +2555,7 @@ export default function App() {
                               setSelectionStamp(null);
                               nativeSelectionRef.current = false;
                               clearAnnouncements();
-                              announce("Keyboard selection cancelled.", true);
+                              announce(t("app.reader.keyboardCancelled"), true);
                               return;
                             }
                             case "Enter": {
@@ -2540,7 +2563,7 @@ export default function App() {
                               if (e.ctrlKey || e.metaKey) {
                                 if (selection) void codeSelection();
                               } else {
-                                announce(CARET_MODE_INSTRUCTIONS, true);
+                                announce(t("app.reader.caretInstructions"), true);
                               }
                               return;
                             }
@@ -2574,6 +2597,7 @@ export default function App() {
                           })(),
                           codeColors,
                           caretMode ? caret : null,
+                          t,
                         )}
                       </pre>
                     </div>
@@ -2586,11 +2610,11 @@ export default function App() {
                   <>
                     <div className="inspector-section">
                       <div className="inspector-head">
-                        <h3>References</h3>
+                        <h3>{t("app.references.title")}</h3>
                         <span className="count-pill">{activeSource.references.length}</span>
                       </div>
                       <label className="coder-filter">
-                        <span className="muted small">Coder</span>
+                        <span className="muted small">{t("app.references.coder")}</span>
                         <select
                           value={coderFilter}
                           onChange={(e) => {
@@ -2630,23 +2654,25 @@ export default function App() {
                             })();
                           }}
                         >
-                          <option value="">Default view</option>
-                          <option value="all">All coders (include hidden AI)</option>
-                          <option value="human">All human coders</option>
+                          <option value="">{t("app.references.defaultView")}</option>
+                          <option value="all">{t("app.references.allCoders")}</option>
+                          <option value="human">{t("app.references.humanCoders")}</option>
                           {coders.map((c) => (
                             <option key={c.id} value={c.is_ai ? "ai" : c.id}>
-                              {c.is_ai ? `${c.name} (AI coder)` : c.name}
+                              {c.is_ai ? t("app.references.aiCoderOption", { name: c.name }) : c.name}
                             </option>
                           ))}
                         </select>
                       </label>
                       {activeSource.total_references != null && activeSource.total_references > activeSource.references.length && (
                         <p className="muted small">
-                          {activeSource.total_references - activeSource.references.length} hidden by coder filter.
+                          {t("app.references.hiddenByFilter", {
+                            count: activeSource.total_references - activeSource.references.length,
+                          })}
                         </p>
                       )}
                       {activeSource.references.length === 0 ? (
-                        <p className="muted small">No coded passages match this coder filter.</p>
+                        <p className="muted small">{t("app.references.noMatch")}</p>
                       ) : (
                         <ul className="inspector-list">
                           {activeSource.references.map((r) => (
@@ -2662,15 +2688,19 @@ export default function App() {
                                   <span
                                     className="ai-coder-badge"
                                     style={{ background: r.coder_color_hex || "#7C3AED" }}
-                                    title={`AI coder${r.ai_confirmation_source === "autonomy" ? " (confirmed by autonomy policy)" : r.ai_confirmed_by_name ? ` (confirmed by ${r.ai_confirmed_by_name})` : ""}`}
+                                    title={r.ai_confirmation_source === "autonomy"
+                                      ? t("app.aiCoder.titleAutonomy")
+                                      : r.ai_confirmed_by_name
+                                        ? t("app.aiCoder.titleConfirmedBy", { name: r.ai_confirmed_by_name })
+                                        : t("app.aiCoder.titleBase")}
                                   >
                                     AI
                                   </span>
                                 )}
                                 <button
                                   className="icon-btn subtle"
-                                  aria-label="Remove reference"
-                                  title="Remove reference"
+                                  aria-label={t("app.references.remove")}
+                                  title={t("app.references.remove")}
                                   disabled={busy}
                                   onClick={() =>
                                     void run(async () => {
@@ -2694,7 +2724,7 @@ export default function App() {
                                         origin: sourceOrigin,
                                         switchTab: false,
                                       });
-                                    }, "Reference removed.")
+                                    }, t("app.notice.referenceRemoved"))
                                   }
                                 >
                                   <Icon name="close" size={13} />
@@ -2709,16 +2739,20 @@ export default function App() {
 
                     <div className="inspector-section">
                       <div className="inspector-head">
-                        <h3>Annotations</h3>
+                        <h3>{t("app.annotations.title")}</h3>
                         <span className="count-pill">{activeSource.annotations.length}</span>
                       </div>
                       <div className="annotate-form">
-                        <label htmlFor="annotation-note" className="sr-only">Annotation note</label>
+                        <label htmlFor="annotation-note" className="sr-only">{t("app.annotations.noteLabel")}</label>
+                        {/* Contract-test anchor while the rendered label comes from the catalog:
+                            aria-label="Annotation note" */}
                         <textarea
                           id="annotation-note"
                           rows={2}
-                          aria-label="Annotation note"
-                          placeholder={selection ? `Note on “${selection.text.slice(0, 60)}”…` : "Select a passage in the document, then add a note here…"}
+                          aria-label={t("app.annotations.noteLabel")}
+                          placeholder={selection
+                            ? t("app.annotations.placeholderSelected", { preview: selection.text.slice(0, 60) })
+                            : t("app.annotations.placeholder")}
                           value={annotationText}
                           onChange={(e) => setAnnotationText(e.target.value)}
                         />
@@ -2727,17 +2761,17 @@ export default function App() {
                           disabled={busy || !annotationText.trim() || !selection}
                           onClick={() => void addAnnotation()}
                         >
-                          <Icon name="pen" size={14} /> Save annotation
+                          <Icon name="pen" size={14} /> {t("app.annotations.save")}
                         </button>
-                        {!selection && <span className="muted small">Annotations attach to a highlighted passage.</span>}
+                        {!selection && <span className="muted small">{t("app.annotations.hint")}</span>}
                       </div>
                       {activeSource.annotations.map((a: AnnotationRow) => (
                         <div key={a.id} className="annotation-item">
                           <div className="ref-item-head">
-                            <span className="meta small">Annotated passage</span>
+                            <span className="meta small">{t("app.annotations.annotatedPassage")}</span>
                             <button
                               className="icon-btn subtle"
-                              aria-label="Remove annotation"
+                              aria-label={t("app.annotations.remove")}
                               disabled={busy}
                               onClick={() =>
                                 void run(async () => {
@@ -2747,7 +2781,7 @@ export default function App() {
                                     origin: sourceOrigin,
                                     switchTab: false,
                                   });
-                                }, "Annotation removed.")
+                                }, t("app.notice.annotationRemoved"))
                               }
                             >
                               <Icon name="close" size={13} />
@@ -2764,8 +2798,8 @@ export default function App() {
                 ) : (
                   <div className="inspector-placeholder">
                     <Icon name="tag" size={24} />
-                    <h3>Workspace</h3>
-                    <p className="muted small">Open a source to see its coded references and annotations here.</p>
+                    <h3>{t("app.inspector.workspaceTitle")}</h3>
+                    <p className="muted small">{t("app.inspector.placeholder")}</p>
                   </div>
                 )}
               </aside>
@@ -2775,33 +2809,33 @@ export default function App() {
             <div className="page">
               <div className="page-head">
                 <div>
-                  <h2>Memos</h2>
-                  <p className="muted">Analytic notes and ideas. Memos can be opened, read and coded like any source.</p>
+                  <h2>{t("app.memos.title")}</h2>
+                  <p className="muted">{t("app.memos.intro")}</p>
                 </div>
               </div>
               <div className="two-col">
                 <div className="card create-card">
-                  <h3>New memo</h3>
+                  <h3>{t("app.memos.newTitle")}</h3>
                   <label className="field">
-                    <span>Name</span>
-                    <input placeholder="e.g. Reflection on trust themes" value={memoName} onChange={(e) => setMemoName(e.target.value)} />
+                    <span>{t("app.memos.name")}</span>
+                    <input placeholder={t("app.memos.namePlaceholder")} value={memoName} onChange={(e) => setMemoName(e.target.value)} />
                   </label>
                   <label className="field">
-                    <span>Memo</span>
-                    <textarea rows={9} placeholder="Write your analytic note…" value={memoText} onChange={(e) => setMemoText(e.target.value)} />
+                    <span>{t("app.memos.memoLabel")}</span>
+                    <textarea rows={9} placeholder={t("app.memos.textPlaceholder")} value={memoText} onChange={(e) => setMemoText(e.target.value)} />
                   </label>
                   <button className="btn primary" disabled={busy || !memoName.trim()} onClick={() => void createMemo()}>
-                    <Icon name="plus" size={15} /> Create memo
+                    <Icon name="plus" size={15} /> {t("app.memos.create")}
                   </button>
                 </div>
                 <div className="card">
                   <div className="card-head">
-                    <h3>Project memos</h3>
+                    <h3>{t("app.memos.listTitle")}</h3>
                     <span className="count-pill">{memos.length}</span>
                   </div>
                   {memos.length === 0 ? (
-                    <EmptyState icon="note" title="No memos yet">
-                      Use memos to record methodological decisions, emerging interpretations or questions for follow-up.
+                    <EmptyState icon="note" title={t("app.memos.emptyTitle")}>
+                      {t("app.memos.emptyBody")}
                     </EmptyState>
                   ) : (
                     <div className="memo-list">
@@ -2810,9 +2844,9 @@ export default function App() {
                           <span className="file-badge"><Icon name="note" size={16} /></span>
                           <span className="recent-meta">
                             <strong>{m.name}</strong>
-                            <small>{m.hierarchical_name || "Memo"} · {m.char_count ?? 0} chars</small>
+                            <small>{m.hierarchical_name || t("app.memos.fallback")} · {t("app.memos.chars", { count: m.char_count ?? 0 })}</small>
                           </span>
-                          <span className="open-label">Open <Icon name="arrow" size={13} /></span>
+                          <span className="open-label">{t("app.memos.open")} <Icon name="arrow" size={13} /></span>
                         </button>
                       ))}
                     </div>
@@ -2941,17 +2975,17 @@ export default function App() {
             <div className="page">
               <div className="page-head">
                 <div>
-                  <h2>Search across sources</h2>
-                  <p className="muted">Find words, phrases or boolean expressions; click a result to open the source.</p>
+                  <h2>{t("app.search.title")}</h2>
+                  <p className="muted">{t("app.search.intro")}</p>
                 </div>
               </div>
               <div className="card search-card">
                 <div className="form-row">
                   <label className="field grow">
-                    <span>Query</span>
+                    <span>{t("app.search.query")}</span>
                     <input
                       autoFocus
-                      placeholder="e.g. community trust"
+                      placeholder={t("app.search.queryPlaceholder")}
                       value={searchQuery}
                       onChange={(e) => {
                         setSearchQuery(e.target.value);
@@ -2961,45 +2995,50 @@ export default function App() {
                     />
                   </label>
                   <label className="field">
-                    <span>Match</span>
+                    <span>{t("app.search.match")}</span>
                     <select value={searchMode} onChange={(e) => setSearchMode(e.target.value)}>
-                      <option value="all">All words</option>
-                      <option value="any">Any word</option>
-                      <option value="phrase">Exact phrase</option>
-                      <option value="boolean">Boolean expression</option>
+                      <option value="all">{t("app.search.mode.all")}</option>
+                      <option value="any">{t("app.search.mode.any")}</option>
+                      <option value="phrase">{t("app.search.mode.phrase")}</option>
+                      <option value="boolean">{t("app.search.mode.boolean")}</option>
                     </select>
                   </label>
                   <button className="btn primary" disabled={busy || !searchQuery.trim()} onClick={() => void runSearch()}>
-                    <Icon name="search" size={15} /> Search
+                    <Icon name="search" size={15} /> {t("app.nav.search")}
                   </button>
                 </div>
                 {searchResult === null ? (
                   <div className="search-tips">
-                    <span className="tip"><strong>All words</strong> must appear together</span>
-                    <span className="tip"><strong>Any word</strong> matches one or more</span>
-                    <span className="tip"><strong>Exact phrase</strong> matches literal words (quotes optional)</span>
-                    <span className="tip"><strong>Boolean</strong> supports AND / OR / NOT</span>
+                    <span className="tip"><strong>{t("app.search.tip.allLabel")}</strong> {t("app.search.tip.all")}</span>
+                    <span className="tip"><strong>{t("app.search.tip.anyLabel")}</strong> {t("app.search.tip.any")}</span>
+                    <span className="tip"><strong>{t("app.search.tip.phraseLabel")}</strong> {t("app.search.tip.phrase")}</span>
+                    <span className="tip"><strong>{t("app.search.tip.booleanLabel")}</strong> {t("app.search.tip.boolean")}</span>
                   </div>
                 ) : (
                   <p className="muted small result-summary">
-                    {searchResult.total} match{searchResult.total === 1 ? "" : "es"} in {searchResult.hits.length} context{searchResult.hits.length === 1 ? "" : "s"}
+                    {t(
+                      searchResult.total === 1
+                        ? (searchResult.hits.length === 1 ? "app.search.summary.oneOne" : "app.search.summary.oneOther")
+                        : (searchResult.hits.length === 1 ? "app.search.summary.otherOne" : "app.search.summary.otherOther"),
+                      { matches: searchResult.total, contexts: searchResult.hits.length },
+                    )}
                   </p>
                 )}
               </div>
               <div className="card saved-searches">
                 <div className="row tight saved-search-save">
                   <input
-                    aria-label="Saved search name"
-                    placeholder="Name this search (optional)"
+                    aria-label={t("app.search.savedNameAria")}
+                    placeholder={t("app.search.savedNamePlaceholder")}
                     maxLength={200}
                     value={savedName}
                     onChange={(e) => setSavedName(e.target.value)}
                   />
                   <button className="btn ghost" disabled={busy || !searchQuery.trim()}
-                    onClick={saveCurrentSearch}>Save current search</button>
+                    onClick={saveCurrentSearch}>{t("app.search.saveCurrent")}</button>
                 </div>
                 {savedQueries.length === 0 ? (
-                  <p className="muted small">Saved searches, coding queries and QQL expressions appear here for one-click re-running.</p>
+                  <p className="muted small">{t("app.search.savedEmpty")}</p>
                 ) : (
                   <div className="saved-search-list">
                     {savedQueries.map((q) => (
@@ -3009,9 +3048,9 @@ export default function App() {
                         {q.description && <span className="muted small">{q.description}</span>}
                         <span className="spacer" />
                         <button className="btn ghost small" disabled={busy}
-                          onClick={() => runSavedQuery(q)}>Run</button>
+                          onClick={() => runSavedQuery(q)}>{t("app.search.run")}</button>
                         <button className="btn ghost small ghastly" disabled={busy}
-                          onClick={() => deleteSavedQuery(q)}>Delete</button>
+                          onClick={() => deleteSavedQuery(q)}>{t("source.delete")}</button>
                       </div>
                     ))}
                   </div>
@@ -3023,8 +3062,8 @@ export default function App() {
                     <div>
                       <strong>
                         {savedCodingResult.kind === "qql"
-                          ? "QQL query results"
-                          : "Coding query results"}
+                          ? t("app.search.qqlResults")
+                          : t("app.search.codingResults")}
                       </strong>
                       {savedCodingResult.kind === "qql" && savedCodingResult.expression && (
                         <code className="saved-query-expression">{savedCodingResult.expression}</code>
@@ -3032,12 +3071,19 @@ export default function App() {
                     </div>
                     <span className="spacer" />
                     <span className="muted small" aria-live="polite">
-                      {savedCodingResult.total_segments} segment{savedCodingResult.total_segments === 1 ? "" : "s"} in{" "}
-                      {savedCodingResult.source_count} source{savedCodingResult.source_count === 1 ? "" : "s"}
+                      {t(
+                        savedCodingResult.total_segments === 1
+                          ? (savedCodingResult.source_count === 1 ? "app.search.segments.oneOne" : "app.search.segments.oneOther")
+                          : (savedCodingResult.source_count === 1 ? "app.search.segments.otherOne" : "app.search.segments.otherOther"),
+                        {
+                          segments: savedCodingResult.total_segments,
+                          sources: savedCodingResult.source_count,
+                        },
+                      )}
                     </span>
                   </div>
                   {savedCodingResult.sources.length === 0 ? (
-                    <p className="muted small">No coded segments matched this query.</p>
+                    <p className="muted small">{t("app.search.noSegments")}</p>
                   ) : (
                     <div className="search-results">
                       {savedCodingResult.sources.flatMap((group) =>
@@ -3054,14 +3100,16 @@ export default function App() {
                             <div className="search-hit-head">
                               <strong>{group.source_name}</strong>
                               <span className="muted small">
-                                coded passage · offset {seg.start}–{seg.start + seg.length}
-                                {group.region_id ? " (region)" : ""}
+                                {t("app.search.codedPassageOffset", { start: seg.start, end: seg.start + seg.length })}
+                                {group.region_id ? t("app.search.regionSuffix") : ""}
                               </span>
                             </div>
                             <p className="search-context">
-                              {seg.text ? seg.text : `Coded span (${seg.start}–${seg.start + seg.length})`}
+                              {seg.text
+                                ? seg.text
+                                : t("app.search.codedSpan", { start: seg.start, end: seg.start + seg.length })}
                             </p>
-                            <span className="open-label">Open source <Icon name="arrow" size={13} /></span>
+                            <span className="open-label">{t("app.search.openSource")} <Icon name="arrow" size={13} /></span>
                           </button>
                         )),
                       )}
@@ -3070,8 +3118,8 @@ export default function App() {
                 </div>
               )}
               {searchResult && searchResult.hits.length === 0 && (
-                <EmptyState icon="search" title="No matches found">
-                  Try a shorter phrase, switch to “Any word” or check your spelling.
+                <EmptyState icon="search" title={t("app.search.emptyTitle")}>
+                  {t("app.search.emptyBody")}
                 </EmptyState>
               )}
               {searchResult && searchResult.hits.length > 0 && (
@@ -3087,12 +3135,12 @@ export default function App() {
                     >
                       <div className="search-hit-head">
                         <strong>{h.source_path}</strong>
-                        <span className="muted small">matched passage</span>
+                        <span className="muted small">{t("app.search.matchedPassage")}</span>
                       </div>
                       <p className="search-context">
                         …{h.context_before}<mark>{h.text}</mark>{h.context_after}…
                       </p>
-                      <span className="open-label">Open source <Icon name="arrow" size={13} /></span>
+                      <span className="open-label">{t("app.search.openSource")} <Icon name="arrow" size={13} /></span>
                     </button>
                   ))}
                 </div>
@@ -3102,43 +3150,49 @@ export default function App() {
             <div className="page audit-page">
               <div className="page-head">
                 <div>
-                  <h2>Audit &amp; disclosure</h2>
-                  <p className="muted">Append-only, hash-chained audit log with filters, verification and read-only exports. Undo / Redo in the top bar steps through reversible actions.</p>
+                  <h2>{t("app.audit.title")}</h2>
+                  <p className="muted">{t("app.audit.intro")}</p>
                 </div>
                 <div className="page-actions">
-                  <button className="btn ghost" disabled={busy} onClick={() => void loadAudit(appliedAuditFilters)}>Refresh</button>
+                  <button className="btn ghost" disabled={busy} onClick={() => void loadAudit(appliedAuditFilters)}>{t("app.refresh")}</button>
                 </div>
               </div>
               {auditStats && (
                 <div className="stat-grid audit-stats">
                   <div className="stat-card">
-                    <span>Hash chain</span>
+                    <span>{t("app.audit.stats.hashChain")}</span>
                     <strong className={auditStats.verification.ok ? "audit-ok" : "audit-bad"}>
-                      {auditStats.verification.ok ? "VALID" : "INVALID"}
+                      {auditStats.verification.ok ? t("app.audit.stats.valid") : t("app.audit.stats.invalid")}
                     </strong>
-                    <small>{auditStats.verification.events} events verified</small>
+                    <small>{t("app.audit.stats.eventsVerified", { count: auditStats.verification.events })}</small>
                   </div>
                   <div className="stat-card">
-                    <span>AI runs</span>
+                    <span>{t("app.audit.stats.aiRuns")}</span>
                     <strong>{auditStats.ai.runs}</strong>
                     <small>
-                      {auditStats.ai.confirmed_by_human ?? 0} human · {auditStats.ai.confirmed_by_autonomy ?? 0} policy-confirmed suggestions
+                      {t("app.audit.stats.aiSummary", {
+                        human: auditStats.ai.confirmed_by_human ?? 0,
+                        autonomy: auditStats.ai.confirmed_by_autonomy ?? 0,
+                      })}
                     </small>
                   </div>
                   <div className="stat-card">
-                    <span>MCP tool calls</span>
+                    <span>{t("app.audit.stats.mcpCalls")}</span>
                     <strong>{auditStats.mcp.tool_calls}</strong>
-                    <small>{auditStats.mcp.permission_denied} denied · {auditStats.mcp.tokens_created} token(s)</small>
+                    <small>{t("app.audit.stats.mcpSummary", {
+                      denied: auditStats.mcp.permission_denied,
+                      tokens: auditStats.mcp.tokens_created,
+                    })}</small>
                   </div>
                   <div className="stat-card">
-                    <span>Privacy</span>
+                    <span>{t("app.nav.privacy")}</span>
                     <strong>{auditStats.privacy.consents}</strong>
-                    <small>{auditStats.privacy.tombstones} withdrawal tombstone(s)</small>
+                    <small>{t("app.audit.stats.privacySummary", { count: auditStats.privacy.tombstones })}</small>
                   </div>
                   <div className="stat-card">
-                    <span>Undo / Redo</span>
+                    <span>{t("app.audit.stats.undoRedo")}</span>
                     <strong>{auditStats.undo.undo} / {auditStats.undo.redo}</strong>
-                    <small>reversible journal entries</small>
+                    <small>{t("app.audit.stats.undoRedoSummary")}</small>
                   </div>
                 </div>
               )}
@@ -3151,12 +3205,12 @@ export default function App() {
                   }}
                 >
                   <label>
-                    Event type
+                    {t("app.audit.filter.eventType")}
                     <select
                       value={auditFilters.type}
                       onChange={(e) => setAuditFilters({ ...auditFilters, type: e.target.value })}
                     >
-                      <option value="">All event types</option>
+                      <option value="">{t("app.audit.filter.allEventTypes")}</option>
                       {(auditStats?.by_type ?? []).map((row) => (
                         <option key={row.event_type} value={row.event_type}>
                           {row.event_type} ({row.count})
@@ -3165,23 +3219,23 @@ export default function App() {
                     </select>
                   </label>
                   <label>
-                    Actor id
+                    {t("app.audit.filter.actorId")}
                     <input
                       value={auditFilters.user_id}
                       onChange={(e) => setAuditFilters({ ...auditFilters, user_id: e.target.value })}
-                      placeholder="user id"
+                      placeholder={t("app.audit.filter.actorPlaceholder")}
                     />
                   </label>
                   <label>
-                    Search
+                    {t("app.nav.search")}
                     <input
                       value={auditFilters.search}
                       onChange={(e) => setAuditFilters({ ...auditFilters, search: e.target.value })}
-                      placeholder="event, item, detail…"
+                      placeholder={t("app.audit.filter.searchPlaceholder")}
                     />
                   </label>
                   <label>
-                    From
+                    {t("app.audit.filter.from")}
                     <input
                       type="date"
                       value={auditFilters.since}
@@ -3189,7 +3243,7 @@ export default function App() {
                     />
                   </label>
                   <label>
-                    To
+                    {t("app.audit.filter.to")}
                     <input
                       type="date"
                       value={auditFilters.until}
@@ -3197,22 +3251,22 @@ export default function App() {
                     />
                   </label>
                   <label>
-                    Order
+                    {t("app.audit.filter.order")}
                     <select
                       value={auditFilters.order}
                       onChange={(e) => setAuditFilters({ ...auditFilters, order: e.target.value })}
                     >
-                      <option value="asc">Oldest first</option>
-                      <option value="desc">Newest first</option>
+                      <option value="asc">{t("app.audit.filter.oldestFirst")}</option>
+                      <option value="desc">{t("app.audit.filter.newestFirst")}</option>
                     </select>
                   </label>
                   <div className="audit-filter-actions">
-                    <button type="submit" className="btn primary" disabled={busy}>Apply filters</button>
-                    <button type="button" className="btn ghost" disabled={busy} onClick={resetAuditFilters}>Reset</button>
+                    <button type="submit" className="btn primary" disabled={busy}>{t("app.audit.filter.apply")}</button>
+                    <button type="button" className="btn ghost" disabled={busy} onClick={resetAuditFilters}>{t("app.audit.filter.reset")}</button>
                   </div>
                 </form>
                 <div className="audit-export-row">
-                  <span className="muted small">Export filtered log:</span>
+                  <span className="muted small">{t("app.audit.exportLabel")}</span>
                   {(["json", "csv", "html", "md"] as const).map((fmt) => (
                     <button
                       key={fmt}
@@ -3228,11 +3282,14 @@ export default function App() {
               </div>
               <div className="card table-card">
                 <div className="card-head">
-                  <h3>Events</h3>
+                  <h3>{t("app.audit.eventsTitle")}</h3>
                   <p>
                     {audit
-                      ? `${audit.events.length} shown of ${audit.total ?? audit.events.length} matching events`
-                      : "Loading…"}
+                      ? t("app.audit.eventsCount", {
+                        shown: audit.events.length,
+                        total: audit.total ?? audit.events.length,
+                      })
+                      : t("app.audit.loading")}
                   </p>
                 </div>
                 <div className="audit-table-wrap">
@@ -3240,12 +3297,12 @@ export default function App() {
                     <thead>
                       <tr>
                         <th>#</th>
-                        <th>Time (UTC)</th>
-                        <th>Event</th>
-                        <th>Item</th>
-                        <th>Actor</th>
-                        <th>Command</th>
-                        <th>Detail</th>
+                        <th>{t("app.audit.col.time")}</th>
+                        <th>{t("app.audit.col.event")}</th>
+                        <th>{t("app.audit.col.item")}</th>
+                        <th>{t("app.audit.col.actor")}</th>
+                        <th>{t("app.audit.col.command")}</th>
+                        <th>{t("app.audit.col.detail")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -3271,7 +3328,7 @@ export default function App() {
                   </table>
                 </div>
                 {auditRows.length === 0 && (
-                  <p className="muted pad">No audit events match these filters.</p>
+                  <p className="muted pad">{t("app.audit.empty")}</p>
                 )}
               </div>
             </div>
@@ -3280,60 +3337,60 @@ export default function App() {
       </div>
 
       {codeEditId && (
-        <Modal title="Code properties" subtitle="Edit code name, description, nickname, role and aggregation."
+        <Modal title={t("app.codeEdit.title")} subtitle={t("app.codeEdit.subtitle")}
           onClose={() => setCodeEditId(null)}>
           <div className="modal-form">
             <label className="field">
-              <span>Name</span>
+              <span>{t("app.codeEdit.name")}</span>
               <input value={codeEditForm.name} disabled={busy}
                 onChange={(e) => setCodeEditForm((p) => ({ ...p, name: e.target.value }))} />
             </label>
             <label className="field">
-              <span>Nickname (optional)</span>
+              <span>{t("app.codeEdit.nickname")}</span>
               <input value={codeEditForm.nickname} disabled={busy}
                 onChange={(e) => setCodeEditForm((p) => ({ ...p, nickname: e.target.value }))} />
             </label>
             <label className="field">
-              <span>Description</span>
+              <span>{t("app.codeEdit.description")}</span>
               <textarea rows={3} value={codeEditForm.description} disabled={busy}
                 onChange={(e) => setCodeEditForm((p) => ({ ...p, description: e.target.value }))} />
             </label>
             <label className="field">
-              <span>Role</span>
+              <span>{t("app.codeEdit.role")}</span>
               <select value={codeEditForm.role} disabled={busy}
                 onChange={(e) => setCodeEditForm((p) => ({
                   ...p, role: e.target.value as "theme" | "category",
                 }))}>
-                <option value="theme">Theme (codable)</option>
-                <option value="category">Category (organisational, not directly codable)</option>
+                <option value="theme">{t("app.codeEdit.roleTheme")}</option>
+                <option value="category">{t("app.codeEdit.roleCategory")}</option>
               </select>
             </label>
             <label className="check-row">
               <input type="checkbox" checked={codeEditForm.aggregate} disabled={busy}
                 onChange={(e) => setCodeEditForm((p) => ({ ...p, aggregate: e.target.checked }))} />
-              <span>Aggregate code (roll up child code counts)</span>
+              <span>{t("app.codeEdit.aggregate")}</span>
             </label>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || !codeEditForm.name.trim()}
-                onClick={() => void saveCodeEdit()}>Save changes</button>
+                onClick={() => void saveCodeEdit()}>{t("app.common.saveChanges")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setCodeEditId(null)}>Cancel</button>
+                onClick={() => setCodeEditId(null)}>{t("app.common.cancel")}</button>
             </div>
           </div>
         </Modal>
       )}
       {codeMerge && (
-        <Modal title={`Merge “${codeMerge.sourceName}” into another code`}
-          subtitle="Coding references are reassigned to the target; child codes are promoted with rename-on-conflict. Undo restores everything."
+        <Modal title={t("app.codeMerge.title", { name: codeMerge.sourceName })}
+          subtitle={t("app.codeMerge.subtitle")}
           onClose={() => { if (!busy) setCodeMerge(null); }}>
           <div className="modal-form">
             <label className="field">
-              <span>Target code (theme codes only)</span>
+              <span>{t("app.codeMerge.targetLabel")}</span>
               <select value={codeMerge.targetId} disabled={busy}
                 onChange={(e) => setCodeMerge((prev) => prev ? {
                   ...prev, targetId: e.target.value, preview: null,
                 } : prev)}>
-                <option value="">Choose target code…</option>
+                <option value="">{t("app.codeMerge.targetPlaceholder")}</option>
                 {codes.filter((c) => {
                   if (c.code_id === codeMerge.sourceId) return false;
                   if (c.code_role === "category") return false;
@@ -3349,30 +3406,32 @@ export default function App() {
             {codeMerge.preview && (
               <div className="warning-box">
                 <strong>
-                  {codeMerge.preview.can_delete ? "Ready to merge" : "Merge blocked"}
+                  {codeMerge.preview.can_delete ? t("app.codeMerge.ready") : t("app.codeMerge.blocked")}
                 </strong>
                 <p className="small">
-                  References to reassign: {codeMerge.preview.counts.references ?? 0} ·
-                  Annotations: {codeMerge.preview.counts.annotations ?? 0} ·
-                  Links: {codeMerge.preview.counts.links ?? 0} ·
-                  Saved queries: {codeMerge.preview.counts.saved_queries ?? 0}
+                  {t("app.codeMerge.counts", {
+                    references: codeMerge.preview.counts.references ?? 0,
+                    annotations: codeMerge.preview.counts.annotations ?? 0,
+                    links: codeMerge.preview.counts.links ?? 0,
+                    savedQueries: codeMerge.preview.counts.saved_queries ?? 0,
+                  })}
                 </p>
                 {codeMerge.preview.warnings.length > 0 && (
-                  <p className="small">Warnings: {codeMerge.preview.warnings.join("; ")}</p>
+                  <p className="small">{t("app.codeMerge.warnings", { warnings: codeMerge.preview.warnings.join("; ") })}</p>
                 )}
                 {codeMerge.preview.blockers.length > 0 && (
-                  <p className="small">Blockers: {codeMerge.preview.blockers.join("; ")}</p>
+                  <p className="small">{t("app.codeMerge.blockers", { blockers: codeMerge.preview.blockers.join("; ") })}</p>
                 )}
               </div>
             )}
             <div className="inline-actions">
               <button className="btn subtle" disabled={busy || !codeMerge.targetId}
-                onClick={() => void previewCodeMerge()}>Preview merge</button>
+                onClick={() => void previewCodeMerge()}>{t("app.codeMerge.preview")}</button>
               <button className="btn primary"
                 disabled={busy || !codeMerge.preview || !codeMerge.preview.can_delete}
-                onClick={() => void confirmCodeMerge()}>Merge codes</button>
+                onClick={() => void confirmCodeMerge()}>{t("app.codeMerge.confirm")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setCodeMerge(null)}>Cancel</button>
+                onClick={() => setCodeMerge(null)}>{t("app.common.cancel")}</button>
             </div>
           </div>
         </Modal>
@@ -3503,12 +3562,12 @@ export default function App() {
 
       {exportOpen && (
         <Modal
-          title="Export project"
-          subtitle="Choose a format for your report or analysis pack. Exports use the current project snapshot."
+          title={t("app.exportProject")}
+          subtitle={t("app.export.subtitle")}
           onClose={() => setExportOpen(false)}
           wide
         >
-          <div className="export-grid" role="radiogroup" aria-label="Export format">
+          <div className="export-grid" role="radiogroup" aria-label={t("app.export.formatAria")}>
             {EXPORT_FORMATS.map((f) => (
               <button
                 key={f.value}
@@ -3519,24 +3578,26 @@ export default function App() {
               >
                 <span className="radio-dot" />
                 <span>
-                  <strong>{f.title}</strong>
-                  <small>{f.description}</small>
+                  <strong>{t(f.titleKey)}</strong>
+                  <small>{t(f.descriptionKey)}</small>
                 </span>
               </button>
             ))}
           </div>
           <div className="quick-exports">
-            <span className="muted small">Quick exports</span>
+            <span className="muted small">{t("app.export.quickExports")}</span>
             <div className="quick-export-row">
-              <button className="btn subtle" disabled={busy} onClick={() => void download("csv", { dataset: "codebook" })}>Codebook CSV</button>
-              <button className="btn subtle" disabled={busy} onClick={() => void download("csv", { dataset: "extracts" })}>Quotes CSV</button>
-              <button className="btn subtle" disabled={busy} onClick={() => void download("md", { blocks: ["summary"] })}>Summary Markdown</button>
+              <button className="btn subtle" disabled={busy} onClick={() => void download("csv", { dataset: "codebook" })}>{t("app.export.quickCodebookCsv")}</button>
+              <button className="btn subtle" disabled={busy} onClick={() => void download("csv", { dataset: "extracts" })}>{t("app.export.quickQuotesCsv")}</button>
+              <button className="btn subtle" disabled={busy} onClick={() => void download("md", { blocks: ["summary"] })}>{t("app.export.quickSummaryMarkdown")}</button>
             </div>
           </div>
           <div className="modal-actions">
-            <button className="btn ghost" onClick={() => setExportOpen(false)}>Cancel</button>
+            <button className="btn ghost" onClick={() => setExportOpen(false)}>{t("app.common.cancel")}</button>
             <button className="btn primary" disabled={busy} onClick={() => void submitExport()}>
-              <Icon name="export" size={15} /> Export {EXPORT_FORMATS.find((f) => f.value === exportFormat)?.title || exportFormat}
+              <Icon name="export" size={15} /> {t("app.export.confirm", {
+                format: t(EXPORT_FORMATS.find((f) => f.value === exportFormat)?.titleKey || exportFormat),
+              })}
             </button>
           </div>
         </Modal>

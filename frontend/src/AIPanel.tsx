@@ -11,6 +11,7 @@ import {
   type CoderRow,
   type SourceRow,
 } from "./api";
+import { useI18n } from "./i18n";
 
 interface Props {
   sources: SourceRow[];
@@ -65,6 +66,7 @@ function colorCss(argb: number | null): string | undefined {
 
 function CodePicker({ label, hint, selected, options, onChange, disabled,
                       allowAllHint, testId }: CodePickerProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement | null>(null);
@@ -88,7 +90,8 @@ function CodePicker({ label, hint, selected, options, onChange, disabled,
   }, [options, query, selectedSet]);
   const labelFor = (id: string) => {
     const opt = byId.get(id);
-    return opt ? `${opt.name}${opt.nickname ? ` (${opt.nickname})` : ""}` : "Unavailable code";
+    return opt ? `${opt.name}${opt.nickname ? ` (${opt.nickname})` : ""}`
+      : t("ai.codePicker.unavailable");
   };
   const add = (id: string) => {
     if (!selectedSet.has(id)) onChange([...selected, id]);
@@ -103,18 +106,21 @@ function CodePicker({ label, hint, selected, options, onChange, disabled,
       {hint && <small className="muted">{hint}</small>}
       <div className="chip-row code-policy-chips">
         {selected.length === 0 && (
-          <span className="muted small">{allowAllHint || "None selected"}</span>
+          <span className="muted small">
+            {allowAllHint || t("ai.codePicker.noneSelected")}
+          </span>
         )}
         {selected.map((id) => {
           const opt = byId.get(id);
           return (
             <span key={id} className={`source-chip code-policy-chip${opt ? "" : " missing"}`}
-              title={opt ? opt.path : "No longer in the codebook"} data-code-id={id}>
+              title={opt ? opt.path : t("ai.codePicker.missingTitle")} data-code-id={id}>
               <span className="code-policy-dot"
                 style={{ background: colorCss(opt?.color_argb ?? null) }} />
               {labelFor(id)}
               <button type="button" className="chip-remove"
-                aria-label={`Remove ${labelFor(id)}`} disabled={disabled}
+                aria-label={t("ai.codePicker.removeAria", { label: labelFor(id) })}
+                disabled={disabled}
                 onClick={() => remove(id)}>×</button>
             </span>
           );
@@ -123,9 +129,9 @@ function CodePicker({ label, hint, selected, options, onChange, disabled,
       <div className="code-policy-search">
         <input
           value={query}
-          placeholder="Search codable codes by name, path or nickname…"
+          placeholder={t("ai.codePicker.searchPlaceholder")}
           disabled={disabled}
-          aria-label={`${label} search`}
+          aria-label={t("ai.codePicker.searchAria", { label })}
           onFocus={() => setOpen(true)}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
           onKeyDown={(e) => {
@@ -139,12 +145,12 @@ function CodePicker({ label, hint, selected, options, onChange, disabled,
         />
         {open && (
           <div className="code-policy-options" role="listbox"
-            aria-label={`${label} options`}>
+            aria-label={t("ai.codePicker.optionsAria", { label })}>
             {matches.length === 0 ? (
               <div className="muted small code-policy-empty">
                 {options.length === 0
-                  ? "No codable theme codes yet."
-                  : "No matching codable codes."}
+                  ? t("ai.codePicker.noCodesYet")
+                  : t("ai.codePicker.noMatching")}
               </div>
             ) : matches.map((o) => (
               <button key={o.id} type="button" role="option" aria-selected={false}
@@ -166,6 +172,7 @@ function CodePicker({ label, hint, selected, options, onChange, disabled,
 }
 
 export default function AIPanel({ sources, busy, run, onChanged }: Props) {
+  const { t } = useI18n();
   const [settings, setSettings] = useState<AISettingsRow | null>(null);
   const [autonomy, setAutonomy] = useState<AutonomyStateRow | null>(null);
   const [runs, setRuns] = useState<AIRunRow[]>([]);
@@ -227,6 +234,27 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     [coders],
   );
 
+  const modeLabel = (value: string) => (
+    value === "full_auto" ? t("ai.mode.fullAuto")
+      : value === "cruise" ? t("ai.mode.cruise")
+        : value === "review" ? t("ai.mode.review") : value
+  );
+
+  const suggestionStatusLabel = (value: string) => (
+    value === "suggested" ? t("ai.status.suggested")
+      : value === "disputed" ? t("ai.status.disputed")
+        : value === "confirmed" ? t("ai.status.confirmed")
+          : value === "stale" ? t("ai.status.stale")
+            : value === "rejected" ? t("ai.status.rejected") : value
+  );
+
+  const exceptionStatusLabel = (value: string) => (
+    value === "open" ? t("ai.exception.status.open")
+      : value === "resolved" ? t("ai.exception.status.resolved")
+        : value === "dismissed" ? t("ai.exception.status.dismissed")
+          : value === "stale" ? t("ai.exception.status.stale") : value
+  );
+
   const applyAutonomy = (a: AutonomyStateRow) => {
     setAutonomy(a);
     setMode(a.mode === "full_auto" ? "full_auto" : a.mode === "cruise" ? "cruise" : "review");
@@ -273,7 +301,8 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           // participant information.
           statementDirtyRef.current = false;
           setDraftText(serverDraft);
-          setNotice("AI-use statement draft refreshed after a project/privacy change.");
+          // Contract-test anchor: AI-use statement draft refreshed after a project/privacy change.
+          setNotice(t("ai.notice.statementDraftRefreshed"));
         } else if (!statementDirtyRef.current) {
           setDraftText(serverDraft);
         }
@@ -314,7 +343,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     void run(async () => {
       const st = await apiV1.setAiEnabled(enabled);
       setSettings(st);
-    }, enabled ? "AI enabled for this project" : "AI disabled");
+    }, enabled ? t("ai.notice.enabled") : t("ai.notice.disabled"));
   };
 
   const toggleCodeDescriptions = (include: boolean) => {
@@ -322,8 +351,8 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       const st = await apiV1.setAiCodeDescriptions(include);
       setSettings(st);
     }, include
-      ? "Code descriptions will be included in provider requests (disclosed in preview)"
-      : "Code descriptions will not be sent to AI providers");
+      ? t("ai.notice.codeDescriptionsIncluded")
+      : t("ai.notice.codeDescriptionsExcluded"));
   };
 
   const decide = (id: string, action: "confirm" | "reject" | "dispute") => {
@@ -333,8 +362,9 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       else if (action === "reject") await apiV1.rejectSuggestion(id, body);
       else await apiV1.disputeSuggestion(id, body);
       await refreshAll();
-    }, action === "confirm" ? "Suggestion confirmed — coding reference created"
-      : action === "reject" ? "Suggestion rejected" : "Suggestion disputed");
+    }, action === "confirm" ? t("ai.notice.suggestionConfirmed")
+      : action === "reject" ? t("ai.notice.suggestionRejected")
+        : t("ai.notice.suggestionDisputed"));
   };
 
   const saveAutonomy = () => {
@@ -344,7 +374,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       const staleAllowed = allowedCodes.filter((id) => !known.has(id));
       const staleDenied = deniedCodes.filter((id) => !known.has(id));
       if (staleAllowed.length || staleDenied.length) {
-        setNotice("Removed unavailable code(s) from the policy after a code merge/delete or category change.");
+        setNotice(t("ai.notice.unavailableCodesRemoved"));
       }
       const nextAllowed = allowedCodes.filter((id) => known.has(id));
       const nextDenied = deniedCodes.filter((id) => known.has(id));
@@ -372,7 +402,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       applyAutonomy(a);
       setConfirmPhrase("");
       await refreshAll();
-    }, "Autonomy settings saved");
+    }, t("ai.notice.autonomySaved"));
   };
 
   const evaluate = () => {
@@ -381,7 +411,9 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       const confirmed = Array.isArray(res.auto_confirmed) ? res.auto_confirmed.length : 0;
       const rejected = Array.isArray(res.auto_rejected) ? res.auto_rejected.length : 0;
       const queued = Array.isArray(res.exceptions) ? res.exceptions.length : 0;
-      setNotice(`Evaluated ${res.evaluated ?? 0}: ${confirmed} confirmed, ${rejected} rejected, ${queued} queued.`);
+      setNotice(t("ai.notice.evaluated", {
+        evaluated: Number(res.evaluated ?? 0), confirmed, rejected, queued,
+      }));
       await refreshAll();
       await refreshExceptions();
     });
@@ -394,7 +426,9 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       });
       await refreshAll();
       await refreshExceptions();
-    }, `Exception ${action}ed`);
+    }, action === "confirm" ? t("ai.notice.exceptionConfirmed")
+      : action === "reject" ? t("ai.notice.exceptionRejected")
+        : t("ai.notice.exceptionDismissed"));
   };
 
   const lockToggle = (locked: boolean) => {
@@ -410,7 +444,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       applyAutonomy(a);
       setLockReason("");
       setUnlockPhrase("");
-    }, locked ? "Autonomy locked" : "Autonomy unlocked");
+    }, locked ? t("ai.notice.autonomyLocked") : t("ai.notice.autonomyUnlocked"));
   };
 
   const saveDraft = () => {
@@ -425,13 +459,13 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
       statementBaseRevRef.current = fresh.draft?.revision || statementBaseRevRef.current;
       setStatement(fresh);
       setDraftText(fresh.narrative ?? fresh.draft?.text ?? "");
-    }, "AI use statement draft saved");
+    }, t("ai.notice.statementSaved"));
   };
 
   const downloadDraft = () => {
     void run(async () => {
       const name = await apiV1.downloadStatement(exportFormat);
-      setNotice(`Downloaded ${name}`);
+      setNotice(t("ai.notice.downloaded", { name }));
     });
   };
 
@@ -476,14 +510,14 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     }
     const timer = window.setTimeout(() => {
       setProviderExpiredTick(true);
-      setProviderNotice("Provider preview expired — preview again before running.");
+      setProviderNotice(t("ai.provider.previewExpired"));
     }, remaining);
     return () => window.clearTimeout(timer);
   }, [providerPreview, providerExpiresAt]);
 
   const previewProviderRun = async () => {
     if (!provSourceId) {
-      setProviderError("Choose a source first.");
+      setProviderError(t("ai.provider.chooseSourceFirst"));
       return;
     }
     const seq = ++providerPreviewSeqRef.current;
@@ -495,7 +529,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     setProviderExpiresAt(0);
     setProviderExpiredTick(false);
     setProviderError("");
-    setProviderNotice("Building preview…");
+    setProviderNotice(t("ai.provider.buildingPreview"));
     try {
       const pv = await apiV1.previewProviderRun(payload);
       if (seq !== providerPreviewSeqRef.current
@@ -507,14 +541,14 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
         ? Math.min(clientExpiry, serverExpiry * 1000)
         : clientExpiry;
       if (expiresAt <= Date.now()) {
-        setProviderNotice("Provider preview expired before it arrived — preview again.");
+        setProviderNotice(t("ai.provider.previewExpiredBeforeArrival"));
         return;
       }
       setProviderPreview(pv);
       setProviderSignature(signature);
       setProviderExpiresAt(expiresAt);
       setProviderExpiredTick(false);
-      setProviderNotice("Data preview ready — nothing has been sent yet.");
+      setProviderNotice(t("ai.provider.previewReady"));
     } catch (e) {
       if (seq !== providerPreviewSeqRef.current
           || signature !== providerLiveSigRef.current) return;
@@ -527,19 +561,19 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
   const runProvider = async () => {
     if (providerBusy || activeProviderRun) return;
     if (!providerPreview) {
-      setProviderError("Preview the data and grant consent first.");
+      setProviderError(t("ai.provider.previewFirst"));
       return;
     }
     if (providerExpiredTick || Date.now() >= providerExpiresAt) {
       setProviderPreview(null);
       setProviderExpiredTick(true);
-      setProviderError("Preview expired — preview again before running.");
+      setProviderError(t("ai.provider.runPreviewExpired"));
       return;
     }
     const payload = providerPayload();
     if (JSON.stringify(payload) !== providerSignature) {
       setProviderPreview(null);
-      setProviderError("The source or provider settings changed — preview again.");
+      setProviderError(t("ai.provider.settingsChanged"));
       return;
     }
     const rid = (typeof crypto !== "undefined" && "randomUUID" in crypto)
@@ -550,7 +584,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     setProviderBusy(true);
     setProviderRequestId(rid);
     setProviderError("");
-    setProviderNotice("Running provider…");
+    setProviderNotice(t("ai.provider.runningNotice"));
     let res: Record<string, unknown>;
     try {
       res = await apiV1.runProviderRun({
@@ -581,7 +615,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     setProviderSignature("");
     setProviderExpiresAt(0);
     setProviderExpiredTick(false);
-    setProviderNotice(`Provider run complete — ${list.length} suggestion(s) created. Review and confirm each below.`);
+    setProviderNotice(t("ai.provider.runComplete", { count: list.length }));
     clearActiveProviderRun(rid);
     providerRequestIdRef.current = "";
     setProviderBusy(false);
@@ -589,10 +623,9 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     try {
       await refreshAll();
     } catch (e) {
-      setProviderError(
-        `Provider run completed, but refreshing the workspace failed: `
-        + (e instanceof Error ? e.message : String(e)),
-      );
+      setProviderError(t("ai.provider.refreshFailed", {
+        error: e instanceof Error ? e.message : String(e),
+      }));
     }
   };
 
@@ -602,7 +635,7 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
     try {
       await apiV1.cancelProviderRun({ request_id: rid });
       if (providerRequestIdRef.current !== rid) return;
-      setProviderNotice("Cancellation requested — waiting for provider…");
+      setProviderNotice(t("ai.provider.cancelling"));
     } catch (e) {
       if (providerRequestIdRef.current !== rid) return;
       setProviderError(e instanceof Error ? e.message : String(e));
@@ -627,16 +660,20 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
   }, [suggestions, statusFilter]);
 
   if (!loaded && !loadError) {
-    return <div className="page privacy-page"><div className="loading">Loading AI workspace…</div></div>;
+    return (
+      <div className="page privacy-page">
+        <div className="loading">{t("ai.loading")}</div>
+      </div>
+    );
   }
 
   return (
     <div className="page privacy-page ai-page">
       <div className="page-head">
         <div>
-          <h2>AI review &amp; autonomy</h2>
+          <h2>{t("ai.heading")}</h2>
           <p className="muted">
-            Review grounded suggestions, configure the deterministic autonomy policy, work the exception queue and edit the AI-use statement. Human confirmation stays the default.
+            {t("ai.lead")}
           </p>
         </div>
         <div className="row tight">
@@ -647,10 +684,10 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
               disabled={busy}
               onChange={(e) => toggleEnabled(e.target.checked)}
             />
-            <span>Project AI enabled</span>
+            <span>{t("ai.toggle.enabled")}</span>
           </label>
           <label className="check-row"
-            title="When enabled, code descriptions are included in the codebook data sent to a provider and disclosed in the preview.">
+            title={t("ai.toggle.codeDescriptionsTitle")}>
             <input
               type="checkbox"
               data-testid="ai-include-code-descriptions"
@@ -658,10 +695,10 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
               disabled={busy || !!autonomy?.locked}
               onChange={(e) => toggleCodeDescriptions(e.target.checked)}
             />
-            <span>Send code descriptions</span>
+            <span>{t("ai.toggle.codeDescriptions")}</span>
           </label>
           <button className="btn ghost" disabled={busy} onClick={() => void refreshAll()}>
-            Refresh
+            {t("ai.refresh")}
           </button>
         </div>
       </div>
@@ -671,107 +708,116 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
 
       <div className="ai-summary-grid">
         <div className="card ai-summary">
-          <span className="muted small">Mode</span>
-          <strong>{autonomy?.mode || settings?.autonomy_mode || "review"}</strong>
-          <small>{autonomy?.locked ? "Locked by administrator" : "Unlocked"}</small>
+          <span className="muted small">{t("ai.mode.label")}</span>
+          <strong>{modeLabel(autonomy?.mode || settings?.autonomy_mode || "review")}</strong>
+          <small>
+            {autonomy?.locked
+              ? t("ai.summary.lockedByAdmin")
+              : t("ai.summary.unlocked")}
+          </small>
         </div>
         <div className="card ai-summary">
-          <span className="muted small">Suggestions awaiting decision</span>
+          <span className="muted small">{t("ai.summary.awaitingDecision")}</span>
           <strong>{suggestions.filter((s) => s.status === "suggested" || s.status === "disputed").length}</strong>
-          <small>{suggestions.length} total · {runs.length} runs</small>
+          <small>{t("ai.summary.totalRuns", { total: suggestions.length, runs: runs.length })}</small>
         </div>
         <div className="card ai-summary">
-          <span className="muted small">Open exceptions</span>
+          <span className="muted small">{t("ai.summary.openExceptions")}</span>
           <strong>{autonomy?.exceptions.open ?? 0}</strong>
-          <small>{autonomy?.exceptions.total ?? 0} total</small>
+          <small>{t("ai.summary.total", { total: autonomy?.exceptions.total ?? 0 })}</small>
         </div>
         <div className="card ai-summary">
-          <span className="muted small">Active AI references</span>
+          <span className="muted small">{t("ai.summary.activeRefs")}</span>
           <strong>{statement?.active_confirmed_references ?? 0}</strong>
-          <small>{statement?.confirmed_by_human ?? 0} human · {statement?.confirmed_by_autonomy ?? 0} policy</small>
+          <small>
+            {t("ai.summary.humanPolicy", {
+              human: statement?.confirmed_by_human ?? 0,
+              policy: statement?.confirmed_by_autonomy ?? 0,
+            })}
+          </small>
         </div>
       </div>
 
       <section className="card ai-panel-card ai-provider-card">
         <div className="section-head">
           <div>
-            <h3>Provider run (consent-gated)</h3>
+            <h3>{t("ai.provider.title")}</h3>
             <p className="muted small">
-              Preview the exact source text, codebook, effective instructions and request payload before any network call. A one-use consent token is required for each run.
+              {t("ai.provider.desc")}
             </p>
           </div>
           <button className="btn ghost small" aria-expanded={providerOpen}
             onClick={() => setProviderOpen((v) => !v)}>
-            {providerOpen ? "Hide provider run" : "Provider run"}
+            {providerOpen ? t("ai.provider.hide") : t("ai.provider.show")}
           </button>
         </div>
         {providerOpen && (
           <div className="provider-config">
             {!settings?.enabled && (
-              <div className="ai-notice">Project AI is disabled — enable it above before running a provider.</div>
+              <div className="ai-notice">{t("ai.provider.disabled")}</div>
             )}
             <div className="row tight">
-              <label className="field"><span>Source</span>
-                <select aria-label="Provider source" value={provSourceId}
+              <label className="field"><span>{t("ai.provider.sourceLabel")}</span>
+                <select aria-label={t("ai.provider.sourceAria")} value={provSourceId}
                   onChange={(e) => setProvSourceId(e.target.value)}>
-                  <option value="">Choose a source…</option>
+                  <option value="">{t("ai.provider.sourcePlaceholder")}</option>
                   {sources.map((s) => (
                     <option key={s.item_id} value={s.item_id}>{s.name}</option>
                   ))}
                 </select>
               </label>
-              <label className="field"><span>Provider</span>
-                <select aria-label="Provider kind" value={provKind}
+              <label className="field"><span>{t("ai.provider.providerLabel")}</span>
+                <select aria-label={t("ai.provider.kindAria")} value={provKind}
                   onChange={(e) => setProvKind(e.target.value)}>
-                  <option value="openai_compatible">OpenAI-compatible</option>
-                  <option value="ollama">Ollama (local)</option>
-                  <option value="n1s">n1s.ai preset</option>
+                  <option value="openai_compatible">{t("ai.provider.kind.openaiCompatible")}</option>
+                  <option value="ollama">{t("ai.provider.kind.ollama")}</option>
+                  <option value="n1s">{t("ai.provider.kind.n1s")}</option>
                 </select>
               </label>
-              <label className="field"><span>Base URL</span>
-                <input aria-label="Provider base URL" value={provBase}
+              <label className="field"><span>{t("ai.provider.baseUrlLabel")}</span>
+                <input aria-label={t("ai.provider.baseUrlAria")} value={provBase}
                   placeholder="https://api.example.com/v1"
                   onChange={(e) => setProvBase(e.target.value)} />
               </label>
-              <label className="field"><span>Model</span>
-                <input aria-label="Provider model" value={provModel}
-                  placeholder="model name"
+              <label className="field"><span>{t("ai.provider.modelLabel")}</span>
+                <input aria-label={t("ai.provider.modelAria")} value={provModel}
+                  placeholder={t("ai.provider.modelPlaceholder")}
                   onChange={(e) => setProvModel(e.target.value)} />
               </label>
-              <label className="field"><span>API key env (optional)</span>
-                <input aria-label="Provider API key env" value={provKeyEnv}
+              <label className="field"><span>{t("ai.provider.apiKeyEnvLabel")}</span>
+                <input aria-label={t("ai.provider.apiKeyEnvAria")} value={provKeyEnv}
                   placeholder="OPENAI_API_KEY"
                   onChange={(e) => setProvKeyEnv(e.target.value)} />
               </label>
             </div>
             <div className="row tight">
-              <label className="field"><span>Prompt name</span>
-                <input aria-label="Provider prompt name" value={provPromptName}
+              <label className="field"><span>{t("ai.provider.promptNameLabel")}</span>
+                <input aria-label={t("ai.provider.promptNameAria")} value={provPromptName}
                   maxLength={100}
                   onChange={(e) => setProvPromptName(e.target.value)} />
               </label>
-              <label className="field grow"><span>Prompt template (optional)</span>
-                <input aria-label="Provider prompt template" value={provPromptTemplate}
+              <label className="field grow"><span>{t("ai.provider.promptTemplateLabel")}</span>
+                <input aria-label={t("ai.provider.promptTemplateAria")} value={provPromptTemplate}
                   maxLength={20000}
-                  placeholder="Optional coding instructions…"
+                  placeholder={t("ai.provider.promptTemplatePlaceholder")}
                   onChange={(e) => setProvPromptTemplate(e.target.value)} />
               </label>
             </div>
             <div className="row tight">
-              <button className="btn ghost small" aria-label="Preview provider data"
+              <button className="btn ghost small" aria-label={t("ai.provider.previewAria")}
                 disabled={providerBusy || !provSourceId}
                 onClick={() => void previewProviderRun()}>
-                Preview data to send
+                {t("ai.provider.previewButton")}
               </button>
-              <button className="btn primary small" aria-label="Run provider"
+              <button className="btn primary small" aria-label={t("ai.provider.runAria")}
                 disabled={providerBusy || !settings?.enabled || !providerPreview
                   || providerExpired}
                 onClick={() => void runProvider()}>
-                {providerBusy ? "Running…" : "Generate suggestions"}
+                {providerBusy ? t("ai.provider.runningButton") : t("ai.provider.generateButton")}
               </button>
               {providerBusy && providerRequestId && (
                 <button className="btn danger small" onClick={() => void cancelProvider()}>
-                  Cancel run
+                  {t("ai.provider.cancelButton")}
                 </button>
               )}
               {providerNotice && <span className="muted small" role="status">{providerNotice}</span>}
@@ -779,44 +825,64 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
             {providerError && <div className="card privacy-error" role="alert">{providerError}</div>}
             {providerPreview && (
               <div className={`ai-consent-box ${providerPreview.outside_localhost ? "" : "local"}`}
-                role="region" aria-label="Provider data preview">
+                role="region" aria-label={t("ai.provider.previewRegionAria")}>
                 <strong>
                   {providerExpired
-                    ? "Preview expired — preview again before running"
+                    ? t("ai.provider.previewExpiredTitle")
                     : providerPreview.outside_localhost
-                      ? "Network data preview"
-                      : "Local data preview"}
+                      ? t("ai.provider.previewNetworkTitle")
+                      : t("ai.provider.previewLocalTitle")}
                 </strong>
                 <div className="small">
                   {providerPreview.outside_localhost
-                    ? `This data will leave localhost and be sent to ${String(providerPreview.request_preview?.url || "")}.`
-                    : `Local provider at ${String(providerPreview.request_preview?.url || "")}; no external network destination.`}
-                  {" "}Model: {String(providerPreview.request_preview?.model || "")}.
-                  {" "}Source: {providerPreview.data_scope?.source_name || providerPreview.data_scope?.source_id || ""}
-                  {" "}({providerPreview.data_scope?.source_chars ?? 0} chars)
-                  {" "}· codebook entries: {providerPreview.data_scope?.codebook_entries ?? 0}
-                  {" "}(code descriptions: {providerPreview.data_scope?.code_description_included
-                    ? `sent (${providerPreview.data_scope?.code_descriptions_sent ?? 0})`
-                    : "not sent"})
-                  {" "}· prompt: {providerPreview.data_scope?.prompt_name || "coding"}.
-                  {" "}Credential: {providerPreview.credential_source || "none"} (value never stored).
+                    ? t("ai.provider.previewNetwork", {
+                      url: String(providerPreview.request_preview?.url || ""),
+                    })
+                    : t("ai.provider.previewLocal", {
+                      url: String(providerPreview.request_preview?.url || ""),
+                    })}
+                  {" "}{t("ai.provider.previewModel", {
+                    model: String(providerPreview.request_preview?.model || ""),
+                  })}
+                  {" "}{t("ai.provider.previewSource", {
+                    source: providerPreview.data_scope?.source_name
+                      || providerPreview.data_scope?.source_id || "",
+                    chars: providerPreview.data_scope?.source_chars ?? 0,
+                  })}
+                  {" "}{t("ai.provider.previewCodebook", {
+                    entries: providerPreview.data_scope?.codebook_entries ?? 0,
+                    descriptions: providerPreview.data_scope?.code_description_included
+                      ? t("ai.provider.descriptionsSent", {
+                        count: providerPreview.data_scope?.code_descriptions_sent ?? 0,
+                      })
+                      : t("ai.provider.descriptionsNotSent"),
+                  })}
+                  {" "}{t("ai.provider.previewPrompt", {
+                    prompt: providerPreview.data_scope?.prompt_name || "coding",
+                  })}
+                  {" "}{t("ai.provider.previewCredential", {
+                    source: providerPreview.credential_source || t("ai.provider.credentialNone"),
+                  })}
                 </div>
                 <details>
                   <summary>
-                    Source text to send ({providerPreview.data_scope?.source_chars ?? 0} chars
-                    {providerPreview.data_scope?.preview_truncated ? ", preview truncated" : ""})
+                    {t("ai.provider.sourceToSendSummary", {
+                      chars: providerPreview.data_scope?.source_chars ?? 0,
+                      truncated: providerPreview.data_scope?.preview_truncated
+                        ? t("ai.provider.previewTruncated") : "",
+                    })}
                   </summary>
                   <pre className="ai-consent-text">{providerPreview.data_scope?.source_text
                     || providerPreview.data_scope?.source_preview || ""}</pre>
                 </details>
                 <details>
-                  <summary>Codebook and effective instructions</summary>
+                  <summary>{t("ai.provider.codebookSummary")}</summary>
                   <pre className="ai-consent-text">{JSON.stringify(
                     providerPreview.data_scope?.codebook || [], null, 2)}
                     {"\n\n"}{providerPreview.data_scope?.effective_instructions || ""}</pre>
                 </details>
                 <details>
-                  <summary>Exact request payload (messages / model / limits)</summary>
+                  <summary>{t("ai.provider.payloadSummary")}</summary>
                   <pre className="ai-consent-text">{JSON.stringify({
                     url: providerPreview.request_preview?.url,
                     model: providerPreview.request_preview?.model,
@@ -837,22 +903,24 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           <div className="card ai-panel-card">
             <div className="section-head">
               <div>
-                <h3>Suggestions</h3>
-                <p className="muted small">Quotes are verbatim-grounded before confirmation is allowed.</p>
+                <h3>{t("ai.suggestions.title")}</h3>
+                <p className="muted small">{t("ai.suggestions.desc")}</p>
               </div>
               <select
-                aria-label="Suggestion status filter"
+                aria-label={t("ai.suggestions.filterAria")}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="open">Awaiting decision</option>
-                <option value="all">All statuses</option>
-                {STATUS_ORDER.map((s) => <option key={s} value={s}>{s}</option>)}
+                <option value="open">{t("ai.suggestions.filterOpen")}</option>
+                <option value="all">{t("ai.suggestions.filterAll")}</option>
+                {STATUS_ORDER.map((s) => (
+                  <option key={s} value={s}>{suggestionStatusLabel(s)}</option>
+                ))}
               </select>
             </div>
             {filteredSuggestions.length === 0 ? (
               <div className="privacy-empty muted">
-                <p>No suggestions match this filter.</p>
+                <p>{t("ai.suggestions.empty")}</p>
               </div>
             ) : (
               <div className="ai-suggestions-list">
@@ -862,39 +930,52 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
                   return (
                     <article key={s.id} className={`ai-suggestion status-${s.status}`}>
                       <div className="ai-suggestion-head">
-                        <span className={`ai-status ${s.status}`}>{s.status}</span>
-                        <strong>{s.code_name || "(no code)"}</strong>
+                        <span className={`ai-status ${s.status}`}>{suggestionStatusLabel(s.status)}</span>
+                        <strong>{s.code_name || t("ai.suggestion.noCode")}</strong>
                         <span className="muted small">{s.source_name || s.source_id}</span>
-                        <span className="muted small">confidence {s.confidence == null ? "—" : `${Math.round(Number(s.confidence) * 100)}%`}</span>
+                        <span className="muted small">
+                          {t("ai.suggestion.confidence", {
+                            value: s.confidence == null
+                              ? "-"
+                              : `${Math.round(Number(s.confidence) * 100)}%`,
+                          })}
+                        </span>
                       </div>
                       <blockquote>{s.quote}</blockquote>
                       {s.rationale && <p className="muted small">{s.rationale}</p>}
                       <div className="ai-suggestion-meta muted small">
-                        {grounded ? "✓ Verbatim grounded" : "Not grounded"} · span {s.start_x ?? 0}–{(s.start_x ?? 0) + (s.length_x ?? 0)}
-                        {s.decided_at ? ` · decided by ${s.decided_by_name || "user"} ${String(s.decided_at).replace("T", " ").replace("Z", "")}` : ""}
-                        {s.decision_note ? ` — ${s.decision_note}` : ""}
+                        {grounded ? t("ai.suggestion.grounded") : t("ai.suggestion.notGrounded")}
+                        {" "}· {t("ai.suggestion.span", {
+                          start: s.start_x ?? 0,
+                          end: (s.start_x ?? 0) + (s.length_x ?? 0),
+                        })}
+                        {s.decided_at ? ` · ${t("ai.suggestion.decidedBy", {
+                          name: s.decided_by_name || t("ai.suggestion.userFallback"),
+                          time: String(s.decided_at).replace("T", " ").replace("Z", ""),
+                        })}` : ""}
+                        {s.decision_note ? ` - ${s.decision_note}` : ""}
                       </div>
                       {(s.status === "suggested" || s.status === "confirmed" || s.status === "disputed") && (
                         <div className="ai-suggestion-actions">
                           <input
-                            aria-label={`Decision note for ${s.id}`}
-                            placeholder="Decision note (optional)"
+                            aria-label={t("ai.suggestion.decisionNoteAria", { id: s.id })}
+                            placeholder={t("ai.suggestion.decisionNotePlaceholder")}
                             value={notes[s.id] || ""}
                             onChange={(e) => setNotes((prev) => ({ ...prev, [s.id]: e.target.value }))}
                           />
                           {canConfirm && (
                             <button className="btn primary" disabled={busy} onClick={() => decide(s.id, "confirm")}>
-                              Confirm
+                              {t("ai.action.confirm")}
                             </button>
                           )}
                           {(s.status === "suggested" || s.status === "confirmed") && (
                             <button className="btn" disabled={busy} onClick={() => decide(s.id, "dispute")}>
-                              Dispute
+                              {t("ai.action.dispute")}
                             </button>
                           )}
                           {(s.status === "suggested" || s.status === "disputed") && (
                             <button className="btn ghastly" disabled={busy} onClick={() => decide(s.id, "reject")}>
-                              Reject
+                              {t("ai.action.reject")}
                             </button>
                           )}
                         </div>
@@ -911,23 +992,23 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           <div className="card ai-panel-card">
             <div className="section-head">
               <div>
-                <h3>Autonomy policy</h3>
+                <h3>{t("ai.autonomy.title")}</h3>
                 <p className="muted small">
-                  Deterministic rules only; every policy decision is audited and undoable. Cruise and full-auto require an explicit phrase.
+                  {t("ai.autonomy.desc")}
                 </p>
               </div>
             </div>
             <div className="ai-form-grid">
               <label className="field">
-                <span>Mode</span>
+                <span>{t("ai.mode.label")}</span>
                 <select value={mode} onChange={(e) => { autonomyDirtyRef.current = true; setMode(e.target.value); }} disabled={autonomy?.locked}>
-                  <option value="review">review (human confirms every item)</option>
-                  <option value="cruise">cruise (policy auto-confirms; exceptions queued)</option>
-                  {showAdvanced && <option value="full_auto">full_auto (owner + expiry)</option>}
+                  <option value="review">{t("ai.mode.option.review")}</option>
+                  <option value="cruise">{t("ai.mode.option.cruise")}</option>
+                  {showAdvanced && <option value="full_auto">{t("ai.mode.option.fullAuto")}</option>}
                 </select>
               </label>
               <label className="field">
-                <span>Confirmation phrase</span>
+                <span>{t("ai.autonomy.confirmPhraseLabel")}</span>
                 <input
                   placeholder="ENABLE CRUISE / ENABLE FULL AUTO"
                   value={confirmPhrase}
@@ -936,21 +1017,21 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
                 />
               </label>
               <label className="field">
-                <span>Min confidence</span>
+                <span>{t("ai.autonomy.minConfidence")}</span>
                 <input type="number" min="0" max="1" step="0.01"
                   value={minConfidence}
                   onChange={(e) => { autonomyDirtyRef.current = true; setMinConfidence(e.target.value); }}
                   disabled={autonomy?.locked} />
               </label>
               <label className="field">
-                <span>Max confirms / run</span>
+                <span>{t("ai.autonomy.maxPerRun")}</span>
                 <input type="number" min="1" max="1000"
                   value={perRun}
                   onChange={(e) => { autonomyDirtyRef.current = true; setPerRun(e.target.value); }}
                   disabled={autonomy?.locked} />
               </label>
               <label className="field">
-                <span>Max confirms / source</span>
+                <span>{t("ai.autonomy.maxPerSource")}</span>
                 <input type="number" min="1" max="1000"
                   value={perSource}
                   onChange={(e) => { autonomyDirtyRef.current = true; setPerSource(e.target.value); }}
@@ -960,13 +1041,13 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
                 <input type="checkbox" checked={requireConsent}
                   onChange={(e) => { autonomyDirtyRef.current = true; setRequireConsent(e.target.checked); }}
                   disabled={autonomy?.locked} />
-                <span>Require active AI-processing consent</span>
+                <span>{t("ai.autonomy.requireConsent")}</span>
               </label>
               <CodePicker
                 testId="policy-allowed-codes"
-                label="Allowed codes"
-                hint="Only these codable theme codes may be auto-confirmed; empty allows all."
-                allowAllHint="All codable theme codes allowed"
+                label={t("ai.autonomy.allowedCodesLabel")}
+                hint={t("ai.autonomy.allowedCodesHint")}
+                allowAllHint={t("ai.autonomy.allowedCodesEmpty")}
                 selected={allowedCodes}
                 options={codeOptions}
                 onChange={(ids) => { autonomyDirtyRef.current = true; setAllowedCodes(ids); }}
@@ -974,9 +1055,9 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
               />
               <CodePicker
                 testId="policy-denied-codes"
-                label="Denied codes"
-                hint="These codable theme codes are never auto-confirmed (deny wins on overlap)."
-                allowAllHint="No codes denied"
+                label={t("ai.autonomy.deniedCodesLabel")}
+                hint={t("ai.autonomy.deniedCodesHint")}
+                allowAllHint={t("ai.autonomy.deniedCodesEmpty")}
                 selected={deniedCodes}
                 options={codeOptions}
                 onChange={(ids) => { autonomyDirtyRef.current = true; setDeniedCodes(ids); }}
@@ -985,28 +1066,40 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
               <div className="span-2 muted small policy-summary" data-testid="policy-summary">
                 {allowedExhausted || (allowedCodes.length > 0
                   && allowedCodes.every((id) => !codeOptions.some((o) => o.id === id)))
-                  ? "Effective policy: no allowed codes remain after a merge/delete or category change — automatic confirmation is blocked until you choose allowed codes."
+                  // Contract-test anchor: no allowed codes remain
+                  ? t("ai.autonomy.summaryExhausted")
                   : allowedCodes.length === 0 && deniedCodes.length === 0
-                  ? "Effective policy: every codable theme code is eligible; confidence and per-run/source caps still apply."
+                  ? t("ai.autonomy.summaryAllEligible")
                   : allowedCodes.length === 0
-                    ? `Effective policy: all codable theme codes except ${deniedCodes.length} denied (${deniedCodes.map((id) => codeOptions.find((o) => o.id === id)?.name || "Unavailable code").join(", ")}).`
-                    : `Effective policy: only ${allowedCodes.length} allowed code(s) (${allowedCodes.map((id) => codeOptions.find((o) => o.id === id)?.name || "Unavailable code").join(", ")})${deniedCodes.length ? `, excluding ${deniedCodes.length} denied` : ""}.`}
+                    ? t("ai.autonomy.summaryOnlyDenied", {
+                      count: deniedCodes.length,
+                      codes: deniedCodes.map((id) => codeOptions.find((o) => o.id === id)?.name
+                        || t("ai.codePicker.unavailable")).join(", "),
+                    })
+                    : t("ai.autonomy.summaryOnlyAllowed", {
+                      count: allowedCodes.length,
+                      codes: allowedCodes.map((id) => codeOptions.find((o) => o.id === id)?.name
+                        || t("ai.codePicker.unavailable")).join(", "),
+                      excluded: deniedCodes.length
+                        ? t("ai.autonomy.summaryExcludingDenied", { count: deniedCodes.length })
+                        : "",
+                    })}
               </div>
             </div>
             <details className="ai-advanced" open={showAdvanced}
               onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}>
-              <summary>Advanced: full-auto authorization</summary>
+              <summary>{t("ai.autonomy.advancedSummary")}</summary>
               <label className="field">
-                <span>Expires at (UTC YYYY-MM-DDTHH:MM:SSZ, max 30 days)</span>
+                <span>{t("ai.autonomy.expiryLabel")}</span>
                 <input value={expiry} onChange={(e) => setExpiry(e.target.value)} />
               </label>
             </details>
             <div className="row tight">
               <button className="btn primary" disabled={busy || autonomy?.locked} onClick={saveAutonomy}>
-                Save autonomy settings
+                {t("ai.autonomy.save")}
               </button>
               <button className="btn" disabled={busy || autonomy?.locked} onClick={evaluate}>
-                Evaluate pending suggestions
+                {t("ai.autonomy.evaluate")}
               </button>
             </div>
           </div>
@@ -1014,42 +1107,45 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           <div className="card ai-panel-card">
             <div className="section-head">
               <div>
-                <h3>Exception queue</h3>
-                <p className="muted small">Safety and low-confidence items that need a human decision.</p>
+                <h3>{t("ai.exception.title")}</h3>
+                <p className="muted small">{t("ai.exception.desc")}</p>
               </div>
-              <select value={exceptionFilter} aria-label="Exception filter"
+              <select value={exceptionFilter} aria-label={t("ai.exception.filterAria")}
                 onChange={(e) => {
                   const next = e.target.value;
                   setExceptionFilter(next);
                   void run(async () => { await refreshExceptions(next); });
                 }}>
-                <option value="open">Open</option>
-                <option value="resolved">Resolved</option>
-                <option value="dismissed">Dismissed</option>
-                <option value="stale">Stale</option>
-                <option value="all">All</option>
+                <option value="open">{t("ai.exception.filter.open")}</option>
+                <option value="resolved">{t("ai.exception.filter.resolved")}</option>
+                <option value="dismissed">{t("ai.exception.filter.dismissed")}</option>
+                <option value="stale">{t("ai.exception.filter.stale")}</option>
+                <option value="all">{t("ai.exception.filter.all")}</option>
               </select>
             </div>
             {exceptions.length === 0 ? (
-              <div className="privacy-empty muted"><p>No exceptions in this filter.</p></div>
+              <div className="privacy-empty muted"><p>{t("ai.exception.empty")}</p></div>
             ) : exceptions.map((exc) => (
               <div key={exc.id} className="ai-exception">
                 <div>
                   <strong>{exc.reason}</strong>
-                  <span className={`ai-status ${exc.status}`}>{exc.status}</span>
+                  <span className={`ai-status ${exc.status}`}>{exceptionStatusLabel(exc.status)}</span>
                   <div className="muted small">
-                    {exc.resolution ? `resolution: ${exc.resolution} · ` : ""}
-                    suggestion {exc.suggestion_id.slice(0, 8)} · source {exc.source_id.slice(0, 8)}
+                    {exc.resolution ? t("ai.exception.resolution", { resolution: exc.resolution }) : ""}
+                    {t("ai.exception.refs", {
+                      suggestion: exc.suggestion_id.slice(0, 8),
+                      source: exc.source_id.slice(0, 8),
+                    })}
                   </div>
                 </div>
                 {exc.status === "open" && (
                   <div className="row tight">
                     <button className="btn small primary" disabled={busy || autonomy?.locked}
-                      onClick={() => resolveExc(exc.id, "confirm")}>Confirm</button>
+                      onClick={() => resolveExc(exc.id, "confirm")}>{t("ai.action.confirm")}</button>
                     <button className="btn small" disabled={busy || autonomy?.locked}
-                      onClick={() => resolveExc(exc.id, "reject")}>Reject</button>
+                      onClick={() => resolveExc(exc.id, "reject")}>{t("ai.action.reject")}</button>
                     <button className="btn small" disabled={busy || autonomy?.locked}
-                      onClick={() => resolveExc(exc.id, "dismiss")}>Dismiss</button>
+                      onClick={() => resolveExc(exc.id, "dismiss")}>{t("ai.action.dismiss")}</button>
                   </div>
                 )}
               </div>
@@ -1059,28 +1155,36 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           <div className="card ai-panel-card">
             <div className="section-head">
               <div>
-                <h3>Administrator lock</h3>
+                <h3>{t("ai.lock.title")}</h3>
                 <p className="muted small">
-                  Locking freezes autonomy settings, AI toggle, policy evaluation and queue actions. Unlocking requires the owner and the phrase UNLOCK AUTONOMY.
+                  {t("ai.lock.desc")}
                 </p>
               </div>
             </div>
             {autonomy?.locked ? (
               <>
                 <p className="muted small">
-                  Locked{autonomy.locked_reason ? `: ${autonomy.locked_reason}` : ""}
+                  {autonomy.locked_reason
+                    ? t("ai.lock.lockedReason", { reason: autonomy.locked_reason })
+                    : t("ai.lock.locked")}
                 </p>
                 <div className="row tight">
-                  <input placeholder="UNLOCK AUTONOMY" aria-label="Type UNLOCK to unlock autonomy" value={unlockPhrase}
+                  <input placeholder="UNLOCK AUTONOMY"
+                    aria-label={t("ai.lock.unlockAria")} value={unlockPhrase}
                     onChange={(e) => setUnlockPhrase(e.target.value)} />
-                  <button className="btn" disabled={busy} onClick={() => lockToggle(false)}>Unlock</button>
+                  <button className="btn" disabled={busy} onClick={() => lockToggle(false)}>
+                    {t("ai.action.unlock")}
+                  </button>
                 </div>
               </>
             ) : (
               <div className="row tight">
-                <input placeholder="Lock reason (optional)" aria-label="Lock reason" value={lockReason}
+                <input placeholder={t("ai.lock.reasonPlaceholder")}
+                  aria-label={t("ai.lock.reasonAria")} value={lockReason}
                   onChange={(e) => setLockReason(e.target.value)} />
-                <button className="btn ghastly" disabled={busy} onClick={() => lockToggle(true)}>Lock autonomy</button>
+                <button className="btn ghastly" disabled={busy} onClick={() => lockToggle(true)}>
+                  {t("ai.action.lock")}
+                </button>
               </div>
             )}
           </div>
@@ -1088,30 +1192,36 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
           <div className="card ai-panel-card">
             <div className="section-head">
               <div>
-                <h3>AI-use statement</h3>
+                <h3>{t("ai.statement.title")}</h3>
                 <p className="muted small">
-                  Editable methodological appendix; exports include counters, the draft narrative and human/autonomy breakdown.
+                  {t("ai.statement.desc")}
                 </p>
               </div>
             </div>
             {statement && (
               <>
                 <div className="ai-statement-facts muted small">
-                  {statement.runs} runs · {statement.confirmed_by_human} human-confirmed · {statement.confirmed_by_autonomy} policy-confirmed
-                  {statement.human_confirmed_only ? " · human-confirmed only" : ""}
+                  {t("ai.statement.facts", {
+                    runs: statement.runs,
+                    human: statement.confirmed_by_human,
+                    policy: statement.confirmed_by_autonomy,
+                  })}
+                  {statement.human_confirmed_only ? t("ai.statement.humanOnlySuffix") : ""}
                 </div>
                 <textarea
                   className="ai-statement-draft"
-                  aria-label="AI-use statement draft"
+                  aria-label={t("ai.statement.draftAria")}
                   rows={7}
                   maxLength={20000}
                   value={draftText}
-                  placeholder="Describe how AI was used, how suggestions were reviewed, and how conflicts were resolved…"
+                  placeholder={t("ai.statement.draftPlaceholder")}
                   onChange={(e) => { statementDirtyRef.current = true; setDraftText(e.target.value); }}
                 />
                 <div className="row tight">
-                  <button className="btn primary" disabled={busy} onClick={saveDraft}>Save draft</button>
-                  <select aria-label="Statement export format" value={exportFormat}
+                  <button className="btn primary" disabled={busy} onClick={saveDraft}>
+                    {t("ai.action.saveDraft")}
+                  </button>
+                  <select aria-label={t("ai.statement.exportAria")} value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value)}>
                     <option value="md">Markdown</option>
                     <option value="html">HTML</option>
@@ -1120,21 +1230,25 @@ export default function AIPanel({ sources, busy, run, onChanged }: Props) {
                     <option value="pdf">PDF</option>
                     <option value="json">JSON</option>
                   </select>
-                  <button className="btn" disabled={busy} onClick={downloadDraft}>Download</button>
+                  <button className="btn" disabled={busy} onClick={downloadDraft}>
+                    {t("ai.action.download")}
+                  </button>
                 </div>
               </>
             )}
           </div>
 
           <div className="card ai-panel-card">
-            <div className="section-head"><h3>Recent runs</h3></div>
+            <div className="section-head"><h3>{t("ai.runs.title")}</h3></div>
             {runs.length === 0 ? (
-              <div className="privacy-empty muted"><p>No AI runs recorded yet.</p></div>
+              <div className="privacy-empty muted"><p>{t("ai.runs.empty")}</p></div>
             ) : (
               <ul className="ai-run-list">
                 {runs.slice(0, 8).map((r) => (
                   <li key={r.id}>
-                    <strong>{r.provider || "provider"} / {r.model || "model"}</strong>
+                    <strong>
+                      {r.provider || t("ai.runs.providerFallback")} / {r.model || t("ai.runs.modelFallback")}
+                    </strong>
                     <span className="muted small">
                       {r.prompt_name || "coding"} · {String(r.created_at || "").replace("T", " ").replace("Z", "")}
                     </span>

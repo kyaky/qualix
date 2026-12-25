@@ -327,7 +327,7 @@ async function ribbonAction(action) {
     case "undo": await undoRedo("undo"); break;
     case "redo": await undoRedo("redo"); break;
     case "audit-verify": await verifyAudit(); break;
-    default: toast(`Action: ${action}`);
+    default: toast(T("classic.msg.action", { action }));
   }
 }
 
@@ -356,7 +356,7 @@ async function verifyAudit() {
 
 async function exportReport() {
   const fmt = $("#report-format").value || "xlsx";
-  setStatus(`Preparing ${fmt.toUpperCase()} export…`);
+  setStatus(T("classic.status.preparingExport", { format: fmt.toUpperCase() }));
   try {
     const resp = await fetch("/api/exports", {
       method: "POST",
@@ -381,18 +381,18 @@ async function exportReport() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`Exported ${filename}`);
+    toast(T("classic.msg.exported", { filename }));
   } catch (e) {
     toast(e.message, 4200);
   } finally {
-    setStatus("Ready");
+    setStatus(T("classic.common.ready"));
   }
 }
 
 async function saveReport() {
   try {
     await api("/api/reports", { method: "POST", body: { name: "Project Summary" } });
-    toast("Report saved as a project item.");
+    toast(T("classic.msg.reportSaved"));
     await refreshTree();
   } catch (e) { toast(e.message); }
 }
@@ -506,7 +506,7 @@ function renderTree() {
         }
         S.selectedId = it.id;
         renderTree();
-        setStatus(`Selected: ${it.hierarchical_name || it.name}`);
+        setStatus(T("classic.status.selected", { name: it.hierarchical_name || it.name }));
         onSelectItem(it);
       });
       container.appendChild(row);
@@ -556,7 +556,7 @@ function onSelectItem(it) {
   else if (it.type === "framework_matrix") { switchView("framework"); openFramework(it.id); }
   else if (it.type === "case" || it.type === "classification") { switchView("cases"); }
   else if (it.type === "memo") { switchView("sources"); openSource(it.id); }
-  else toast(`${it.type}: ${it.name}`);
+  else toast(T("classic.msg.itemType", { type: it.type, name: it.name }));
 }
 
 // ---- sources -------------------------------------------------------------
@@ -619,7 +619,7 @@ async function openSource(id) {
     S.activeSourceData = data;
     renderSourceViewer();
     renderSourceList();
-    setStatus(`Opened source: ${data.source.name}`);
+    setStatus(T("classic.status.openedSource", { name: data.source.name }));
   } catch (e) { if (S.sourceSeq) toast(e.message); }
 }
 
@@ -851,7 +851,7 @@ async function openCode(id) {
     S.activeCodeData = data;
     renderCodeDetail();
     renderCodeList();
-    setStatus(`Opened code: ${data.code.hierarchical_name}`);
+    setStatus(T("classic.status.openedCode", { name: data.code.hierarchical_name }));
   } catch (e) { toast(e.message); }
 }
 
@@ -926,7 +926,7 @@ function renderTextSearchResult(res) {
   }
   if (!res.hits.length) {
     box.innerHTML = `<div class="empty-state" style="padding:18px"><p>No matches.</p></div>`;
-    setStatus("Text search: 0 hit(s)");
+    setStatus(T("classic.status.searchHits", { count: 0 }));
     return;
   }
   box.innerHTML = `<div class="mini" style="padding:4px 2px">${res.total} hit(s)</div>` + res.hits.map((h) => `
@@ -934,7 +934,7 @@ function renderTextSearchResult(res) {
       <div class="where">${esc(h.source_path)} · position ${h.start}</div>
       <div>…${esc(h.context_before)}<em>${esc(h.text)}</em>${esc(h.context_after)}…</div>
     </div>`).join("");
-  setStatus(`Text search: ${res.total} hit(s)`);
+  setStatus(T("classic.status.searchHits", { count: res.total }));
 }
 
 async function runTextSearch() {
@@ -970,7 +970,7 @@ async function loadSavedSearches() {
 
 async function saveTextSearch() {
   const raw = $("#ts-q").value.trim();
-  if (!raw) { toast("Enter a search term before saving"); return; }
+  if (!raw) { toast(T("classic.msg.enterSearchBeforeSave")); return; }
   const mode = $("#ts-mode").value;
   const q = mode === "phrase" ? raw.replace(/^["“”']+|["“”']+$/g, "") : raw;
   const name = ($("#ts-saved-name").value.trim() || q.slice(0, 80)).slice(0, 200);
@@ -987,13 +987,13 @@ async function saveTextSearch() {
     $("#ts-saved-name").value = "";
     activeSavedCriteria = criteria;
     await loadSavedSearches();
-    toast("Search saved");
+    toast(T("classic.msg.searchSaved"));
   } catch (e) { toast(e.message); }
 }
 
 async function runSavedTextSearch() {
   const id = $("#ts-saved").value;
-  if (!id) { toast("Select a saved search"); return; }
+  if (!id) { toast(T("classic.msg.selectSavedSearch")); return; }
   try {
     const res = await api(`/api/saved-queries/${encodeURIComponent(id)}/run`, { method: "POST", body: {} });
     const c = res.query.criteria || {};
@@ -1009,11 +1009,11 @@ async function runSavedTextSearch() {
 
 async function deleteSavedTextSearch() {
   const id = $("#ts-saved").value;
-  if (!id) { toast("Select a saved search"); return; }
+  if (!id) { toast(T("classic.msg.selectSavedSearch")); return; }
   try {
     await api(`/api/saved-queries/${encodeURIComponent(id)}`, { method: "DELETE" });
     await loadSavedSearches();
-    toast("Saved search deleted");
+    toast(T("classic.msg.savedSearchDeleted"));
   } catch (e) { toast(e.message); }
 }
 
@@ -1033,17 +1033,17 @@ async function runWordFreq() {
           <div class="bar-track"><div class="bar-fill" style="width:${(w.count / max * 100).toFixed(1)}%"></div></div>
           <div class="bar-num">${w.count}</div>
         </div>`).join("");
-    setStatus(`Word frequency: ${res.distinct_words} distinct words`);
+    setStatus(T("classic.status.wordFrequency", { count: res.distinct_words }));
   } catch (e) { toast(e.message); }
 }
 
 async function runCodingQuery() {
   const ids = checkedCodes("cq-codes");
-  if (!ids.length) { toast("Tick at least one code."); return; }
+  if (!ids.length) { toast(T("classic.msg.tickOneCode")); return; }
   const op = $("#cq-op").value;
   let criteria;
   if (op === "ANDNOT") {
-    if (ids.length < 2) { toast("Tick two codes: A (kept) and B (excluded)."); return; }
+    if (ids.length < 2) { toast(T("classic.msg.tickTwoCodes")); return; }
     criteria = { op: "AND", children: [
       { code_id: ids[0] },
       { op: "NOT", children: ids.slice(1).map((id) => ({ code_id: id })) },
@@ -1064,13 +1064,13 @@ async function runCodingQuery() {
           <div class="where">${esc(s.source_name)}</div>
           ${s.segments.map((seg) => `<div>@${seg.start}+${seg.length}: <em>${esc((seg.text || "").slice(0, 240))}</em></div>`).join("")}
         </div>`).join("");
-    setStatus(`Coding query: ${res.total_segments} segment(s)`);
+    setStatus(T("classic.status.codingQuery", { count: res.total_segments }));
   } catch (e) { toast(e.message); }
 }
 
 async function runMatrix() {
   const ids = checkedCodes("mx-codes");
-  if (!ids.length) { toast("Tick at least one code."); return; }
+  if (!ids.length) { toast(T("classic.msg.tickOneCode")); return; }
   const rows = ids.map((id) => ({ kind: "code", id }));
   const columns = ids.map((id) => ({ kind: "code", id }));
   try {
@@ -1089,9 +1089,9 @@ async function runMatrix() {
 
 async function openCodingComparison() {
   await loadCodes();
-  if (S.codes.length < 2) { toast("Create at least two codes first."); return; }
+  if (S.codes.length < 2) { toast(T("classic.msg.twoCodesFirst")); return; }
   const opts = S.codes.map((c) => `<option value="${c.code_id}">${esc(c.hierarchical_name || c.name)}</option>`).join("");
-  showModal("Coding Comparison", `
+  showModal(T("classic.modal.codingComparison"), `
     <p class="small muted">Compare two codings: percentage agreement and Cohen's κ (character level).</p>
     <div class="row"><select id="cc-a">${opts}</select></div>
     <div class="row"><select id="cc-b">${opts}</select></div>
@@ -1109,10 +1109,10 @@ async function openCodingComparison() {
 
 async function openHumanAICompare() {
   await loadCodes();
-  if (!S.codes.length) { toast("No codes yet."); return; }
+  if (!S.codes.length) { toast(T("classic.msg.noCodes")); return; }
   const opts = S.codes.map((c) =>
     `<option value="${esc(c.code_id)}">${esc(c.hierarchical_name || c.name)}</option>`).join("");
-  showModal("Human vs AI coding comparison", `
+  showModal(T("classic.modal.humanVsAi"), `
     <p class="small muted">Compare human-coded spans with AI-coder spans for one code (or all AI-coded codes). Cohen's κ and percentage agreement are character-level.</p>
     <div class="row"><select id="hai-code"><option value="">All AI-coded codes</option>${opts}</select></div>
     <div id="hai-result"></div>`,
@@ -1166,7 +1166,7 @@ async function openFramework(id) {
     const fw = await api(`/api/frameworks/${encodeURIComponent(id)}`);
     S.activeFramework = fw;
     await renderFramework(fw);
-    setStatus(`Opened framework matrix: ${fw.name}`);
+    setStatus(T("classic.status.openedFramework", { name: fw.name }));
   } catch (e) { toast(e.message); }
 }
 
@@ -1231,7 +1231,7 @@ async function renderFramework(fw) {
         const cell = (view.cells || {})[`${c.row_item_id}|${c.col_item_id}`];
         if (cell) fw.privacy_revision = view.privacy_revision ?? fw.privacy_revision;
       }
-      toast("Saved.");
+      toast(T("classic.msg.saved"));
       openFramework(fw.id);
     } catch (e) { toast(e.message); }
   };
@@ -1239,7 +1239,7 @@ async function renderFramework(fw) {
 
 async function createFramework() {
   const name = $("#fw-name").value.trim();
-  if (!name) { toast("Enter a name."); return; }
+  if (!name) { toast(T("classic.msg.enterName")); return; }
   try {
     await api("/api/frameworks", { method: "POST", body: { name } });
     $("#fw-name").value = "";
@@ -1293,7 +1293,7 @@ function renderCases() {
         }});
       }
       await loadCases();
-      toast("Saved.");
+      toast(T("classic.msg.saved"));
     } catch (e) { toast(e.message); }
   };
 }
@@ -1510,7 +1510,7 @@ async function downloadAIStatement() {
     } else if (S.aiDraftDirty) {
       S.aiDraftDirty = false;
       S.aiDraftText = latest.narrative ?? latest.draft?.text ?? "";
-      toast("Statement changed elsewhere; downloaded the latest version.", 4200);
+      toast(T("classic.msg.statementChanged"), 4200);
     }
     S.aiStatement = latest;
     if (!S.aiDraftDirty) {
@@ -1561,7 +1561,7 @@ async function saveAIDraftNow(overrideText) {
       S.aiDraftText = fresh.narrative ?? fresh.draft?.text ?? "";
     }
     renderAIStatement();
-    toast("AI use statement draft saved");
+    toast(T("classic.msg.statementDraftSaved"));
   } catch (e) {
     if (/revision|stale/i.test(e.message || "")) {
       S.aiSaveBlocked = true;
@@ -1621,7 +1621,7 @@ function renderAIStatement() {
     (providers || `<div class="ai-provider">No providers recorded.</div>`) +
     `<div class="ai-note-line">Human confirmation is the default; autonomous policy confirmations are labeled separately, audited and reversible. Source edits pause affected suggestions as stale for review.</div>
      <label class="mini" for="ai-draft-text">Editable methodological appendix (draft narrative)</label>
-     <textarea id="ai-draft-text" class="ai-draft" maxlength="20000" placeholder="Describe how AI was used, how suggestions were reviewed, and how conflicts were resolved…">${esc(draftValue)}</textarea>
+     <textarea id="ai-draft-text" class="ai-draft" maxlength="20000" placeholder="${T("classic.aiUsePlaceholder")}">${esc(draftValue)}</textarea>
      <div class="ai-draft-actions">
        <button class="btn small primary" id="ai-save-draft">Save draft</button>
        <button class="btn small" id="ai-download-statement">⤓ Download .md</button>
@@ -1652,7 +1652,7 @@ async function loadAIStatement() {
     renderAIStatement();
     const card = $("#ai-statement-card");
     if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    toast("AI use statement refreshed");
+    toast(T("classic.msg.statementRefreshed"));
   } catch (e) { toast(e.message); }
 }
 
@@ -1691,7 +1691,7 @@ function aiSuggestionCardHtml(s) {
     controls += `<span class="ai-blocked">Evidence changed after the source edit — review the source, then re-run AI or code manually.</span>`;
   }
   const note = canNote
-    ? `<input class="ai-note" placeholder="Decision note (optional)" aria-label="Decision note">`
+    ? `<input class="ai-note" placeholder="${T("classic.decisionNotePlaceholder")}" aria-label="Decision note">`
     : "";
   const spanEnd = (Number(s.start_x) || 0) + (Number(s.length_x) || 0);
   return `<article class="ai-card status-${esc(status)}" data-id="${esc(s.id)}">
@@ -1929,7 +1929,7 @@ function renderAIProviderPreview() {
 async function previewAIProviderRun() {
   const payload = aiProviderPayload();
   const status = $("#ai-run-status");
-  if (!payload.source_id) { toast("Choose a source first"); return; }
+  if (!payload.source_id) { toast(T("classic.msg.chooseSource")); return; }
   if (S.aiPreviewController) {
     try { S.aiPreviewController.abort(); } catch (_) { /* ignore */ }
   }
@@ -1958,14 +1958,14 @@ async function previewAIProviderRun() {
       if (S.aiPreview && S.aiPreview.requestId === requestId) {
         invalidateAIProviderPreview();
         const st = $("#ai-run-status");
-        if (st) st.textContent = "Preview expired — preview again before sending.";
+        if (st) st.textContent = T("classic.msg.previewExpired");
       }
     }, ttlMs);
     renderAIProviderPreview();
     const go = $("#ai-run-go");
     if (go) go.disabled = false;
     if (status) status.textContent = "Review the data scope above, then generate suggestions.";
-    toast("Data preview ready — nothing has been sent yet");
+    toast(T("classic.msg.previewReady"));
   } catch (e) {
     if (e && e.name === "AbortError") return;
     if (seq !== S.aiPreviewSeq) return;
@@ -1989,16 +1989,16 @@ function setAIProviderRunning(active) {
 }
 
 async function runAIProvider() {
-  if (!S.aiPreview) { toast("Preview the data and grant consent first"); return; }
+  if (!S.aiPreview) { toast(T("classic.msg.previewConsentFirst")); return; }
   if (Date.now() > S.aiPreview.expiresAt) {
     invalidateAIProviderPreview();
-    toast("Preview expired — preview again before sending", 4200);
+    toast(T("classic.msg.previewExpired"), 4200);
     return;
   }
   const currentSignature = JSON.stringify(aiProviderPayload());
   if (currentSignature !== S.aiPreview.signature) {
     invalidateAIProviderPreview();
-    toast("The source or provider settings changed — preview again before sending", 4200);
+    toast(T("classic.msg.previewChanged"), 4200);
     return;
   }
   const previewSnapshot = S.aiPreview;
@@ -2033,13 +2033,13 @@ async function runAIProvider() {
   const count = (res.suggestions || []).length;
   const savedMessage = `Run saved · ${count} suggestion${count === 1 ? "" : "s"} awaiting review.`;
   if (status) status.textContent = savedMessage;
-  toast(`Provider returned ${count} suggestion${count === 1 ? "" : "s"} for review`);
+  toast(T("classic.msg.providerSuggestions", { count }));
   try {
     await refreshProjectChrome();
     await refreshTree();
     await loadAIReview();
   } catch (refreshErr) {
-    toast(`Run saved, but refresh failed: ${refreshErr.message}`, 4200);
+    toast(T("classic.msg.runSavedRefreshFailed", { error: refreshErr.message }), 4200);
   }
 }
 
@@ -2052,7 +2052,7 @@ async function cancelAIProviderRun() {
     });
     const status = $("#ai-run-status");
     if (status) status.textContent = "Cancellation requested…";
-    toast("Cancellation requested");
+    toast(T("classic.msg.cancelled"));
   } catch (e) {
     toast(e.message, 4200);
   }
@@ -2076,7 +2076,7 @@ async function aiDecision(id, kind) {
       await refreshTree();
       await loadAIReview();
     } catch (e) { toast(e.message); }
-    setStatus("Ready");
+    setStatus(T("classic.common.ready"));
   }
 }
 

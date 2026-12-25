@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
 import {
   apiV1,
   fetchClassificationSheet,
@@ -34,14 +35,28 @@ function utcStamp(): string {
   return new Date(Date.now()).toISOString();
 }
 
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
+
 const DATA_TYPES = [
-  ["text", "Text"],
-  ["number", "Number"],
-  ["date", "Date"],
-  ["boolean", "Boolean"],
-  ["single_select", "Single select"],
-  ["multi_select", "Multi select"],
+  "text",
+  "number",
+  "date",
+  "boolean",
+  "single_select",
+  "multi_select",
 ] as const;
+
+function dataTypeLabel(value: string, t: Translate): string {
+  switch (value) {
+    case "text": return t("cases.dataType.text");
+    case "number": return t("cases.dataType.number");
+    case "date": return t("cases.dataType.date");
+    case "boolean": return t("cases.dataType.boolean");
+    case "single_select": return t("cases.dataType.singleSelect");
+    case "multi_select": return t("cases.dataType.multiSelect");
+    default: return value;
+  }
+}
 
 function CaseModal({
   title,
@@ -54,6 +69,7 @@ function CaseModal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -111,7 +127,7 @@ function CaseModal({
             <h2>{title}</h2>
             {subtitle && <p className="muted small">{subtitle}</p>}
           </div>
-          <button className="icon-btn" aria-label="Close dialog" onClick={onClose}>×</button>
+          <button className="icon-btn" aria-label={t("cases.modal.closeAria")} onClick={onClose}>×</button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -128,18 +144,18 @@ function valueText(row: CaseValueRow | undefined): string {
   return "";
 }
 
-function parseValue(dataType: string, raw: string): unknown {
+function parseValue(dataType: string, raw: string, t: Translate): unknown {
   const text = raw.trim();
   if (!text) return null;
   if (dataType === "number") {
     const n = Number(text);
-    if (!Number.isFinite(n)) throw new Error("Enter a valid number.");
+    if (!Number.isFinite(n)) throw new Error(t("cases.error.invalidNumber"));
     return n;
   }
   if (dataType === "boolean") {
     if (text.toLowerCase() === "true" || text === "1") return true;
     if (text.toLowerCase() === "false" || text === "0") return false;
-    throw new Error("Boolean value must be true or false.");
+    throw new Error(t("cases.error.booleanValue"));
   }
   return text;
 }
@@ -162,6 +178,7 @@ function aliasOf(item: CaseItemRow): string {
 }
 
 export default function CasesPanel({ sources, busy, active = true, openRequest = null, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted }: Props) {
+  const { t } = useI18n();
   const [data, setData] = useState<CasesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -471,7 +488,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
   const createCase = () =>
     run(
       async () => {
-        if (!newName.trim()) throw new Error("Case name is required.");
+        if (!newName.trim()) throw new Error(t("cases.error.caseNameRequired"));
         const res = await apiV1.createCase({
           name: newName.trim(),
           description: newDescription.trim(),
@@ -487,14 +504,14 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         setSelectedId(res.item.id);
         await onChanged();
       },
-      "Case created.",
+      t("cases.notice.caseCreated"),
     );
 
   const linkSources = () =>
     run(
       async () => {
         if (!selectedId || linkSelection.length === 0) {
-          throw new Error("Choose at least one source to link.");
+          throw new Error(t("cases.error.chooseSourceLink"));
         }
         await apiV1.linkCaseSources(selectedId, linkSelection, "whole");
         setLinkOpen(false);
@@ -502,7 +519,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         setLinkSearch("");
         await reloadAll();
       },
-      "Sources linked to case.",
+      t("cases.notice.sourcesLinked"),
     );
 
   const unlinkSource = (sourceId: string, linkId?: string) =>
@@ -512,14 +529,14 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         await apiV1.unlinkCaseSource(selectedId, sourceId, linkId);
         await reloadAll();
       },
-      "Source unlinked from case.",
+      t("cases.notice.sourceUnlinked"),
     );
 
   const createFromSources = () =>
     run(
       async () => {
         if (fromSelection.length === 0) {
-          throw new Error("Choose at least one source.");
+          throw new Error(t("cases.error.chooseSource"));
         }
         const res = await apiV1.createCasesFromSources({
           source_ids: fromSelection,
@@ -531,19 +548,23 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         setFromSourcesOpen(false);
         setFromSelection([]);
         setLocalNotice(
-          `Created ${res.created.length} case${res.created.length === 1 ? "" : "s"}` +
-          (res.skipped.length ? `; ${res.skipped.length} source${res.skipped.length === 1 ? "" : "s"} skipped (already linked).` : "."),
+          res.skipped.length
+            ? t("cases.notice.createdCasesWithSkipped", {
+              created: res.created.length,
+              skipped: res.skipped.length,
+            })
+            : t("cases.notice.createdCases", { count: res.created.length }),
         );
         await load();
         await onChanged();
       },
-      "Cases created from sources.",
+      t("cases.notice.casesCreatedFromSources"),
     );
 
   const createClassification = () =>
     run(
       async () => {
-        if (!className.trim()) throw new Error("Classification name is required.");
+        if (!className.trim()) throw new Error(t("cases.error.classificationNameRequired"));
         const attributes = attrName.trim()
           ? [{ name: attrName.trim(), data_type: attrType }]
           : [];
@@ -561,7 +582,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         await load();
         await onChanged();
       },
-      "Classification created.",
+      t("cases.notice.classificationCreated"),
     );
 
   const saveValue = (attr: AttributeDefRow, rawOverride?: string) =>
@@ -571,7 +592,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         const raw = rawOverride !== undefined ? rawOverride : edits[attr.id] ?? "";
         let parsed: unknown;
         try {
-          parsed = parseValue(attr.data_type, raw);
+          parsed = parseValue(attr.data_type, raw, t);
         } catch (e) {
           setDrafts((prev) => ({
             ...prev,
@@ -604,7 +625,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         });
         await reloadAll();
       },
-      "Attribute value saved.",
+      t("cases.notice.attributeSaved"),
     );
 
   const openEditCase = () => {
@@ -620,7 +641,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
   const saveEditCase = () =>
     run(async () => {
       if (!editCaseId) return;
-      if (!editName.trim()) throw new Error("Case name is required.");
+      if (!editName.trim()) throw new Error(t("cases.error.caseNameRequired"));
       try {
         await apiV1.updateCase(editCaseId, {
           name: editName.trim(),
@@ -638,13 +659,13 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
       setEditCaseId(null);
       setCaseEditStartedAt("");
       await reloadAll();
-    }, "Case updated.");
+    }, t("cases.notice.caseUpdated"));
 
   const previewDeleteCase = () =>
     run(async () => {
       if (!selectedId) return;
       if (hasCaseDrafts()) {
-        throw new Error("Save or discard unsaved attribute edits before deleting this case.");
+        throw new Error(t("cases.error.unsavedEditsBeforeDelete"));
       }
       const target = selectedId;
       const privacyAtStart = effectivePrivacyRef.current;
@@ -666,18 +687,18 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
   const confirmDeleteCase = () =>
     run(async () => {
       if (!deletePreview) return;
-      if (!deletePreview.can_delete) throw new Error("Case deletion is blocked.");
+      if (!deletePreview.can_delete) throw new Error(t("cases.error.caseDeleteBlocked"));
       await apiV1.deleteItem(deletePreview.case.id);
       const removed = deletePreview.case.id;
       setDeletePreview(null);
       if (selectedId === removed) setSelectedId(null);
       await load();
       await onChanged();
-    }, "Case deleted.");
+    }, t("cases.notice.caseDeleted"));
 
   const exportSheet = () =>
     run(async () => {
-      if (!sheetClassId) throw new Error("Choose a classification to export.");
+      if (!sheetClassId) throw new Error(t("cases.error.chooseClassificationExport"));
       const seq = ++exportSeqRef.current;
       const generation = effectivePrivacyRef.current;
       let archive;
@@ -687,17 +708,17 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
       } catch (e) {
         if (seq !== exportSeqRef.current
             || generation !== effectivePrivacyRef.current) {
-          throw new Error("Project privacy data changed; the export was cancelled.");
+          throw new Error(t("cases.error.exportPrivacyChanged"));
         }
         throw e;
       }
       if (seq !== exportSeqRef.current
           || generation !== effectivePrivacyRef.current) {
-        throw new Error("Project privacy data changed; the export was cancelled.");
+        throw new Error(t("cases.error.exportPrivacyChanged"));
       }
       saveBlobDownload(archive.blob, archive.filename);
-      setLocalNotice(`Exported ${archive.filename}.`);
-    }, "Sheet exported.");
+      setLocalNotice(t("cases.notice.exported", { filename: archive.filename }));
+    }, t("cases.notice.sheetExported"));
 
   const openSheetImport = () => {
     if (!data) return;
@@ -725,8 +746,8 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
 
   const previewSheet = () =>
     run(async () => {
-      if (!sheetClassId) throw new Error("Choose a classification.");
-      if (!sheetFile) throw new Error("Choose a CSV/XLSX sheet file.");
+      if (!sheetClassId) throw new Error(t("cases.error.chooseClassification"));
+      if (!sheetFile) throw new Error(t("cases.error.chooseSheetFile"));
       setSheetError(null);
       setSheetResult(null);
       const seq = ++sheetSeqRef.current;
@@ -748,9 +769,9 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
 
   const applySheet = () =>
     run(async () => {
-      if (!sheetClassId) throw new Error("Choose a classification.");
-      if (!sheetFile) throw new Error("Choose a CSV/XLSX sheet file.");
-      if (!sheetPreview?.can_apply) throw new Error("Preview the sheet before applying.");
+      if (!sheetClassId) throw new Error(t("cases.error.chooseClassification"));
+      if (!sheetFile) throw new Error(t("cases.error.chooseSheetFile"));
+      if (!sheetPreview?.can_apply) throw new Error(t("cases.error.previewSheetFirst"));
       setSheetError(null);
       const seq = ++sheetSeqRef.current;
       const generation = effectivePrivacyRef.current;
@@ -773,7 +794,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
         setSheetError(e instanceof Error ? e.message : String(e));
         throw e;
       }
-    }, "Sheet imported.");
+    }, t("cases.notice.sheetImported"));
 
   const hasCaseDrafts = () => {
     const multiIds = new Set(
@@ -812,25 +833,25 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
     <div className="page">
       <div className="page-head">
         <div>
-          <h2>Cases &amp; classifications</h2>
+          <h2>{t("cases.heading")}</h2>
           <p className="muted">
-            Manage participant cases, link sources and edit typed case attributes.
+            {t("cases.subtitle")}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn subtle" disabled={busy} onClick={() => setClassOpen(true)}>
-            New classification
+            {t("cases.action.newClassification")}
           </button>
           <button className="btn subtle" disabled={busy || !data?.classifications.length}
             onClick={() => openSheetImport()}>
-            Import sheet
+            {t("cases.action.importSheet")}
           </button>
           <button className="btn subtle" disabled={busy || availableSources.length === 0}
             onClick={() => { setFromSelection([]); setFromSourcesOpen(true); }}>
-            Create cases from sources
+            {t("cases.action.fromSources")}
           </button>
           <button className="btn primary" disabled={busy} onClick={() => guardedOpenNewCase()}>
-            New case
+            {t("cases.action.newCase")}
           </button>
         </div>
       </div>
@@ -838,36 +859,36 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
       {localNotice && (
         <div className="notice" role="status">
           <span>{localNotice}</span>
-          <button className="link-btn" onClick={() => setLocalNotice(null)}>Dismiss</button>
+          <button className="link-btn" onClick={() => setLocalNotice(null)}>{t("cases.action.dismiss")}</button>
         </div>
       )}
       {loadError && (
         <div className="warning-box" role="alert">
-          <strong>Could not load cases: {loadError}</strong>
-          <div><button className="btn subtle compact" onClick={() => void load()}>Retry</button></div>
+          <strong>{t("cases.error.loadFailed", { error: loadError })}</strong>
+          <div><button className="btn subtle compact" onClick={() => void load()}>{t("app.retry")}</button></div>
         </div>
       )}
 
       {loading && !data ? (
-        <p className="muted">Loading cases…</p>
+        <p className="muted">{t("cases.loading")}</p>
       ) : (
         <div className="cases-layout">
-          <section className="card cases-list" aria-label="Cases list">
+          <section className="card cases-list" aria-label={t("cases.list.aria")}>
             <div className="card-head">
               <div>
-                <h3>Cases <span className="count-pill">{data?.cases.length ?? 0}</span></h3>
-                <p className="muted small">Search by name, alias or attribute value.</p>
+                <h3>{t("cases.list.title")} <span className="count-pill">{data?.cases.length ?? 0}</span></h3>
+                <p className="muted small">{t("cases.list.searchHint")}</p>
               </div>
             </div>
             <label className="field">
-              <span>Search cases</span>
+              <span>{t("cases.list.search")}</span>
               <input value={search} onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search cases" />
+                placeholder={t("cases.list.search")} />
             </label>
             {filteredCases.length === 0 ? (
               <p className="muted small">
-                {data?.cases.length ? "No cases match this search." :
-                  "No cases yet. Create one or create cases from sources."}
+                {data?.cases.length ? t("cases.list.noMatch") :
+                  t("cases.list.empty")}
               </p>
             ) : (
               <div className="case-list-items">
@@ -883,7 +904,9 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                       <strong>{c.item.name}</strong>
                       {alias && <span className="muted small"> · {alias}</span>}
                       <span className="muted small case-list-meta">
-                        {c.values.length} value{c.values.length === 1 ? "" : "s"}
+                        {c.values.length === 1
+                          ? t("cases.list.valueOne", { count: c.values.length })
+                          : t("cases.list.valueMany", { count: c.values.length })}
                       </span>
                     </button>
                   );
@@ -892,50 +915,50 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
             )}
             <div className="cases-class-summary">
               <span className="muted small">
-                Classifications ({data?.classifications.length ?? 0})
+                {t("cases.classifications.count", { count: data?.classifications.length ?? 0 })}
               </span>
               {data?.classifications.length ? (
                 <>
-                  <select aria-label="Classification for sheet export"
+                  <select aria-label={t("cases.classifications.exportAria")}
                     value={sheetClassId}
                     onChange={(e) => setSheetClassId(e.target.value)}
                     disabled={busy}>
-                    <option value="">Choose classification…</option>
+                    <option value="">{t("cases.classifications.choose")}</option>
                     {data.classifications.map((cls) => (
                       <option key={cls.item.id} value={cls.item.id}>
                         {cls.item.name}
                       </option>
                     ))}
                   </select>
-                  <select aria-label="Sheet export format" value={sheetFormat}
+                  <select aria-label={t("cases.classifications.formatAria")} value={sheetFormat}
                     onChange={(e) => setSheetFormat(e.target.value as typeof sheetFormat)}
                     disabled={busy}>
                     <option value="csv">CSV</option>
                     <option value="tsv">TSV</option>
                     <option value="xlsx">XLSX</option>
                   </select>
-                  <select aria-label="Sheet export redaction" value={sheetRedaction}
+                  <select aria-label={t("cases.classifications.redactionAria")} value={sheetRedaction}
                     onChange={(e) => setSheetRedaction(e.target.value as typeof sheetRedaction)}
                     disabled={busy}>
-                    <option value="none">Unmasked</option>
-                    <option value="masked">Masked</option>
-                    <option value="consented">Consented only</option>
+                    <option value="none">{t("cases.redaction.none")}</option>
+                    <option value="masked">{t("cases.redaction.masked")}</option>
+                    <option value="consented">{t("cases.redaction.consented")}</option>
                   </select>
                   <button className="btn subtle compact" disabled={busy || !sheetClassId}
-                    onClick={() => void exportSheet()}>Export sheet</button>
+                    onClick={() => void exportSheet()}>{t("cases.action.exportSheet")}</button>
                 </>
               ) : null}
               {data?.classifications.map((cls) => (
                 <span key={cls.item.id} className="purpose-chip">
-                  {cls.item.name} · {cls.attributes.length} attr
+                  {cls.item.name} · {t("cases.classifications.attrCount", { count: cls.attributes.length })}
                 </span>
               ))}
             </div>
           </section>
 
-          <section className="card cases-detail" aria-label="Case detail">
+          <section className="card cases-detail" aria-label={t("cases.detail.aria")}>
             {!selected ? (
-              <p className="muted">Select a case to view its details.</p>
+              <p className="muted">{t("cases.detail.empty")}</p>
             ) : (
               <>
                 <div className="card-head">
@@ -947,9 +970,9 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                   </div>
                   <div className="inline-actions">
                     <button className="btn subtle compact" disabled={busy}
-                      onClick={openEditCase}>Edit case</button>
+                      onClick={openEditCase}>{t("cases.action.editCase")}</button>
                     <button className="btn ghost compact" disabled={busy}
-                      onClick={() => void previewDeleteCase()}>Delete case</button>
+                      onClick={() => void previewDeleteCase()}>{t("cases.action.deleteCase")}</button>
                   </div>
                 </div>
                 {selected.item.description && (
@@ -957,15 +980,15 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                 )}
 
                 <div className="case-section">
-                  <h4>Linked sources</h4>
+                  <h4>{t("cases.links.title")}</h4>
                   {linksLoading ? (
-                    <p className="muted small">Loading linked sources…</p>
+                    <p className="muted small">{t("cases.links.loading")}</p>
                   ) : linksError ? (
                     <p className="field-error" role="alert">
-                      Could not load linked sources: {linksError}{" "}
+                      {t("cases.links.loadError", { error: linksError })}{" "}
                       <button className="link-btn" disabled={busy}
                         onClick={() => { if (selectedId) void loadLinks(selectedId); }}>
-                        Retry
+                        {t("app.retry")}
                       </button>
                     </p>
                   ) : (sourceLinks?.links.length || sourceLinks?.legacy_links.length) ? (
@@ -975,8 +998,8 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                           {l.source?.name || l.source_id.slice(0, 8)}
                           <span className="muted small"> · {l.link_kind}</span>
                           <button className="chip-remove"
-                            aria-label={`Unlink source ${l.source?.name || l.source_id}`}
-                            title="Unlink source (does not delete it)" disabled={busy}
+                            aria-label={t("cases.links.unlinkAria", { name: l.source?.name || l.source_id })}
+                            title={t("cases.links.unlinkTitle")} disabled={busy}
                             onClick={() => void unlinkSource(l.source_id, l.id)}>×</button>
                         </span>
                       ))}
@@ -984,28 +1007,30 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                         <span key={`legacy-${l.source_id}-${l.origin || ""}`}
                           className="source-chip">
                           {l.source?.name || l.source_id.slice(0, 8)}
-                          <span className="muted small"> · legacy{l.ignored ? " (ignored)" : ""}</span>
+                          <span className="muted small">
+                            {" "}· {l.ignored ? t("cases.links.legacyIgnored") : t("cases.links.legacy")}
+                          </span>
                         </span>
                       ))}
                     </div>
                   ) : (
                     <p className="muted small">
-                      No sources linked. Link sources to include their coded content in comparisons.
+                      {t("cases.links.empty")}
                     </p>
                   )}
                   <div className="inline-actions">
                     <button className="btn subtle compact" disabled={busy || availableSources.length === 0}
                       onClick={() => { setLinkSelection([]); setLinkSearch(""); setLinkOpen(true); }}>
-                      Link sources
+                      {t("cases.action.linkSources")}
                     </button>
                   </div>
                 </div>
 
                 <div className="case-section">
-                  <h4>Attribute values</h4>
+                  <h4>{t("cases.attributes.title")}</h4>
                   {allAttributes.length === 0 ? (
                     <p className="muted small">
-                      This case has no classified attributes yet. Create a classification and attribute, then set a value.
+                      {t("cases.attributes.empty")}
                     </p>
                   ) : (
                     <div className="attribute-list">
@@ -1024,17 +1049,17 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                               <div className="field grow">
                                 <span>
                                   {attr.name}
-                                  <em className="muted small"> · {cls.item.name} (multi_select)</em>
+                                  <em className="muted small"> · {cls.item.name} ({t("cases.dataType.multiSelect")})</em>
                                 </span>
                                 <div className="chip-row">
                                   {multiValues.length === 0 ? (
-                                    <span className="muted small">Not set</span>
+                                    <span className="muted small">{t("cases.attributes.notSet")}</span>
                                   ) : multiValues.map((mv, idx) => (
                                     <span key={`${mv}-${idx}`} className="purpose-chip">{mv}</span>
                                   ))}
                                 </div>
                                 <span className="muted small">
-                                  Edit multiple options through classification sheet import.
+                                  {t("cases.attributes.multiSelectHint")}
                                 </span>
                               </div>
                             </div>
@@ -1045,7 +1070,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                             <label className="field grow">
                               <span>
                                 {attr.name}
-                                <em className="muted small"> · {cls.item.name} ({attr.data_type})</em>
+                                <em className="muted small"> · {cls.item.name} ({dataTypeLabel(attr.data_type, t)})</em>
                               </span>
                               {attr.data_type === "boolean" ? (
                                 <select value={draft} disabled={busy}
@@ -1053,7 +1078,7 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                                     setEdits((p) => ({ ...p, [attr.id]: e.target.value }));
                                     setEditStartedAt((p) => (p[attr.id] ? p : { ...p, [attr.id]: utcStamp() }));
                                   }}>
-                                  <option value="">Not set</option>
+                                  <option value="">{t("cases.attributes.notSet")}</option>
                                   <option value="true">true</option>
                                   <option value="false">false</option>
                                 </select>
@@ -1071,13 +1096,13 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                               )}
                             </label>
                             <button className="btn subtle compact" disabled={busy || !dirty}
-                              onClick={() => void saveValue(attr)}>Save</button>
+                              onClick={() => void saveValue(attr)}>{t("cases.action.save")}</button>
                             {current && (
                               <button className="btn ghost compact" disabled={busy}
                                 onClick={() => {
                                   setEdits((p) => ({ ...p, [attr.id]: "" }));
                                   void saveValue(attr, "");
-                                }}>Clear</button>
+                                }}>{t("cases.action.clear")}</button>
                             )}
                             {drafts[attr.id] && (
                               <p className="field-error" role="alert">{drafts[attr.id]}</p>
@@ -1095,22 +1120,22 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
       )}
 
       {sheetImportOpen && (
-        <CaseModal title="Import classification sheet"
-          subtitle="Upload a CSV/XLSX sheet, preview mappings and validation, then apply."
+        <CaseModal title={t("cases.sheetImport.title")}
+          subtitle={t("cases.sheetImport.subtitle")}
           onClose={() => { if (!busy) setSheetImportOpen(false); }}>
           <div className="modal-form">
             <label className="field">
-              <span>Classification</span>
+              <span>{t("cases.sheetImport.classification")}</span>
               <select value={sheetClassId} disabled={busy}
                 onChange={(e) => { setSheetClassId(e.target.value); setSheetPreview(null); }}>
-                <option value="">Choose classification…</option>
+                <option value="">{t("cases.classifications.choose")}</option>
                 {data?.classifications.map((cls) => (
                   <option key={cls.item.id} value={cls.item.id}>{cls.item.name}</option>
                 ))}
               </select>
             </label>
             <label className="field">
-              <span>Sheet file (.csv, .tsv, .xlsx)</span>
+              <span>{t("cases.sheetImport.fileLabel")}</span>
               <input ref={sheetInputRef} type="file" accept=".csv,.tsv,.xlsx"
                 disabled={busy}
                 onChange={(e) => {
@@ -1123,38 +1148,42 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
             <label className="check-row">
               <input type="checkbox" checked={sheetCreateMissing} disabled={busy}
                 onChange={(e) => { setSheetCreateMissing(e.target.checked); setSheetPreview(null); }} />
-              <span>Create missing cases from unmatched names</span>
+              <span>{t("cases.sheetImport.createMissing")}</span>
             </label>
             <label className="field">
-              <span>Unknown option values</span>
+              <span>{t("cases.sheetImport.unknownOption")}</span>
               <select value={sheetUnknownOption} disabled={busy}
                 onChange={(e) => {
                   setSheetUnknownOption(e.target.value as typeof sheetUnknownOption);
                   setSheetPreview(null);
                 }}>
-                <option value="error">Reject with validation error</option>
-                <option value="create">Create new option</option>
-                <option value="clear">Ignore/clear the value</option>
+                <option value="error">{t("cases.sheetImport.unknownError")}</option>
+                <option value="create">{t("cases.sheetImport.unknownCreate")}</option>
+                <option value="clear">{t("cases.sheetImport.unknownClear")}</option>
               </select>
             </label>
             {sheetError && <p className="field-error" role="alert">{sheetError}</p>}
             {sheetPreview && (
               <div className="warning-box" role="status">
                 <strong>
-                  {sheetPreview.can_apply ? "Preview ready" : "Validation errors found"}
+                  {sheetPreview.can_apply ? t("cases.sheetImport.previewReady") : t("cases.sheetImport.validationErrors")}
                 </strong>
                 <p className="small">
-                  Rows: {sheetPreview.rows} · create: {sheetPreview.create_items} ·
-                  update: {sheetPreview.update_items} · values: {sheetPreview.planned_values} ·
-                  new options: {sheetPreview.new_options}
+                  {t("cases.sheetImport.previewSummary", {
+                    rows: sheetPreview.rows,
+                    create: sheetPreview.create_items,
+                    update: sheetPreview.update_items,
+                    values: sheetPreview.planned_values,
+                    options: sheetPreview.new_options,
+                  })}
                 </p>
                 {sheetPreview.ignored_columns.length > 0 && (
-                  <p className="small">Ignored columns: {sheetPreview.ignored_columns.join(", ")}</p>
+                  <p className="small">{t("cases.sheetImport.ignoredColumns", { columns: sheetPreview.ignored_columns.join(", ") })}</p>
                 )}
                 {sheetPreview.errors.length > 0 && (
                   <ul className="small">
                     {sheetPreview.errors.slice(0, 10).map((err, idx) => (
-                      <li key={idx}>Row {err.row} ({err.column}): {err.error}</li>
+                      <li key={idx}>{t("cases.sheetImport.errorRow", { row: err.row, column: err.column, error: err.error })}</li>
                     ))}
                   </ul>
                 )}
@@ -1162,119 +1191,123 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
             )}
             {sheetResult && (
               <div className="notice" role="status">
-                Imported {sheetResult.rows} row(s): created {sheetResult.created_items} item(s),
-                updated {sheetResult.updated_items}, values {sheetResult.updated_values},
-                new options {sheetResult.created_options}.
+                {t("cases.sheetImport.result", {
+                  rows: sheetResult.rows,
+                  created: sheetResult.created_items,
+                  updated: sheetResult.updated_items,
+                  values: sheetResult.updated_values,
+                  options: sheetResult.created_options,
+                })}
               </div>
             )}
             <div className="inline-actions">
               <button className="btn subtle" disabled={busy || !sheetClassId || !sheetFile}
-                onClick={() => void previewSheet()}>Preview</button>
+                onClick={() => void previewSheet()}>{t("cases.action.preview")}</button>
               <button className="btn primary"
                 disabled={busy || !sheetClassId || !sheetFile || !sheetPreview?.can_apply}
-                onClick={() => void applySheet()}>Apply import</button>
+                onClick={() => void applySheet()}>{t("cases.action.applyImport")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setSheetImportOpen(false)}>Close</button>
+                onClick={() => setSheetImportOpen(false)}>{t("cases.action.close")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {editCaseOpen && selected && (
-        <CaseModal title="Edit case" subtitle="Update case name, alias and description."
+        <CaseModal title={t("cases.action.editCase")} subtitle={t("cases.editCase.subtitle")}
           onClose={() => { if (!busy) setEditCaseOpen(false); }}>
           <div className="modal-form">
             <label className="field">
-              <span>Case name</span>
+              <span>{t("cases.field.caseName")}</span>
               <input value={editName} disabled={busy}
                 onChange={(e) => setEditName(e.target.value)} />
             </label>
             <label className="field">
-              <span>Alias (optional)</span>
+              <span>{t("cases.field.aliasOptional")}</span>
               <input value={editAlias} disabled={busy}
                 onChange={(e) => setEditAlias(e.target.value)} />
             </label>
             <label className="field">
-              <span>Description</span>
+              <span>{t("cases.field.description")}</span>
               <textarea rows={3} value={editDescription} disabled={busy}
                 onChange={(e) => setEditDescription(e.target.value)} />
             </label>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || !editName.trim()}
-                onClick={() => void saveEditCase()}>Save changes</button>
+                onClick={() => void saveEditCase()}>{t("cases.action.saveChanges")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setEditCaseOpen(false)}>Cancel</button>
+                onClick={() => setEditCaseOpen(false)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {deletePreview && (
-        <CaseModal title={`Delete case “${deletePreview.case.name}”?`}
-          subtitle="Deletion removes the case and its classification values; it can be undone."
+        <CaseModal title={t("cases.delete.title", { name: deletePreview.case.name })}
+          subtitle={t("cases.delete.subtitle")}
           onClose={() => { if (!busy) setDeletePreview(null); }}>
           <div className="modal-form">
             {deletePreview.blockers.length > 0 && (
               <div className="warning-box" role="alert">
-                <strong>Deletion blocked</strong>
+                <strong>{t("cases.delete.blockedTitle")}</strong>
                 <p className="small">
                   {deletePreview.blockers.includes("consent_linked_case")
-                    && "This case is linked to a consent record. Withdraw the consent or unlink the case before deleting it. "}
+                    && `${t("cases.delete.blockerConsentCase")} `}
                   {deletePreview.blockers.includes("consent_linked_source")
-                    && "A source or memo in this case subtree is linked to a consent record. Withdraw the consent or unlink it before deleting."}
+                    && t("cases.delete.blockerConsentSource")}
                 </p>
               </div>
             )}
             {(
               <div className="warning-box">
-                <strong>This will remove:</strong>
+                <strong>{t("cases.delete.removeTitle")}</strong>
                 <ul className="small">
                   {deletePreview.counts.child_cases > 0 && (
-                    <li>{deletePreview.counts.child_cases} child case(s)</li>
+                    <li>{t("cases.delete.countChildCases", { count: deletePreview.counts.child_cases })}</li>
                   )}
                   {deletePreview.counts.explicit_source_links > 0 && (
-                    <li>{deletePreview.counts.explicit_source_links} explicit source link(s)</li>
+                    <li>{t("cases.delete.countExplicitSourceLinks", { count: deletePreview.counts.explicit_source_links })}</li>
                   )}
                   {deletePreview.counts.legacy_source_links > 0 && (
-                    <li>{deletePreview.counts.legacy_source_links} legacy source link(s)</li>
+                    <li>{t("cases.delete.countLegacySourceLinks", { count: deletePreview.counts.legacy_source_links })}</li>
                   )}
                   {deletePreview.counts.descendant_sources > 0 && (
-                    <li>{deletePreview.counts.descendant_sources} descendant source/memo item(s) will be deleted</li>
+                    <li>{t("cases.delete.countDescendantSources", { count: deletePreview.counts.descendant_sources })}</li>
                   )}
                   {deletePreview.counts.source_consent_links > 0 && (
-                    <li>{deletePreview.counts.source_consent_links} source consent link(s)</li>
+                    <li>{t("cases.delete.countSourceConsentLinks", { count: deletePreview.counts.source_consent_links })}</li>
                   )}
                   {deletePreview.counts.consent_links > 0 && (
-                    <li>{deletePreview.counts.consent_links} case consent link(s)</li>
+                    <li>{t("cases.delete.countCaseConsentLinks", { count: deletePreview.counts.consent_links })}</li>
                   )}
                   {deletePreview.counts.attribute_values > 0 && (
-                    <li>{deletePreview.counts.attribute_values} attribute value(s)</li>
+                    <li>{t("cases.delete.countAttributeValues", { count: deletePreview.counts.attribute_values })}</li>
                   )}
                   {deletePreview.counts.classification_memberships > 0 && (
-                    <li>{deletePreview.counts.classification_memberships} classification membership(s)</li>
+                    <li>{t("cases.delete.countMemberships", { count: deletePreview.counts.classification_memberships })}</li>
                   )}
                   {deletePreview.counts.dataset_rows > 0 && (
-                    <li>{deletePreview.counts.dataset_rows} linked dataset row(s)</li>
+                    <li>{t("cases.delete.countDatasetRows", { count: deletePreview.counts.dataset_rows })}</li>
                   )}
                   {deletePreview.counts.framework_summaries > 0 && (
-                    <li>{deletePreview.counts.framework_summaries} framework summary cell(s)</li>
+                    <li>{t("cases.delete.countFrameworkCells", { count: deletePreview.counts.framework_summaries })}</li>
                   )}
                 </ul>
               </div>
             )}
             <div className="inline-actions">
               <button className="btn danger" disabled={busy || !deletePreview.can_delete}
-                onClick={() => void confirmDeleteCase()}>Delete case</button>
+                onClick={() => void confirmDeleteCase()}>{t("cases.action.deleteCase")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setDeletePreview(null)}>Cancel</button>
+                onClick={() => setDeletePreview(null)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {pendingCaseId && (
-        <CaseModal title="Discard unsaved attribute edits?"
-          subtitle="You have unsaved attribute changes in this case."
+        <CaseModal title={t("cases.discard.title")}
+          subtitle={t("cases.discard.subtitle")}
           onClose={() => setPendingCaseId(null)}>
           <div className="modal-form">
             <div className="inline-actions">
@@ -1285,56 +1318,56 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
                   if (target === "__create__") setNewCaseOpen(true);
                   else setSelectedId(target);
                 }}>
-                Discard edits</button>
+                {t("cases.action.discardEdits")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setPendingCaseId(null)}>Cancel</button>
+                onClick={() => setPendingCaseId(null)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {newCaseOpen && (
-        <CaseModal title="New case" subtitle="Cases represent participants, sites or other units of analysis."
+        <CaseModal title={t("cases.action.newCase")} subtitle={t("cases.newCase.subtitle")}
           onClose={() => setNewCaseOpen(false)}>
           <div className="modal-form">
             <label className="field">
-              <span>Case name</span>
+              <span>{t("cases.field.caseName")}</span>
               <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)}
                 disabled={busy} />
             </label>
             <label className="field">
-              <span>Alias (optional)</span>
+              <span>{t("cases.field.aliasOptional")}</span>
               <input value={newAlias} onChange={(e) => setNewAlias(e.target.value)}
-                disabled={busy} placeholder="Short display alias" />
+                disabled={busy} placeholder={t("cases.newCase.aliasPlaceholder")} />
             </label>
             <label className="field">
-              <span>Description (optional)</span>
+              <span>{t("cases.field.descriptionOptional")}</span>
               <textarea rows={3} value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)} disabled={busy} />
             </label>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || !newName.trim()}
-                onClick={() => void createCase()}>Create case</button>
+                onClick={() => void createCase()}>{t("cases.action.createCase")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setNewCaseOpen(false)}>Cancel</button>
+                onClick={() => setNewCaseOpen(false)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {linkOpen && selected && (
-        <CaseModal title={`Link sources to ${selected.item.name}`}
-          subtitle="Whole-source links are created. Span and row links can be added through the API."
+        <CaseModal title={t("cases.link.title", { name: selected.item.name })}
+          subtitle={t("cases.link.subtitle")}
           onClose={() => setLinkOpen(false)}>
           <div className="modal-form">
             <label className="field">
-              <span>Filter sources</span>
+              <span>{t("cases.link.filterLabel")}</span>
               <input value={linkSearch} onChange={(e) => setLinkSearch(e.target.value)}
-                placeholder="Search sources" />
+                placeholder={t("cases.link.searchPlaceholder")} />
             </label>
             <div className="link-list">
               {linkableSources.length === 0 ? (
-                <p className="muted small">No unlinked sources match.</p>
+                <p className="muted small">{t("cases.link.noMatch")}</p>
               ) : linkableSources.map((s) => (
                 <label key={s.item_id} className="check-row">
                   <input type="checkbox"
@@ -1349,17 +1382,17 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
             </div>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || linkSelection.length === 0}
-                onClick={() => void linkSources()}>Link selected</button>
+                onClick={() => void linkSources()}>{t("cases.action.linkSelected")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setLinkOpen(false)}>Cancel</button>
+                onClick={() => setLinkOpen(false)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {fromSourcesOpen && (
-        <CaseModal title="Create cases from sources"
-          subtitle="One case is created per selected source and linked whole."
+        <CaseModal title={t("cases.action.fromSources")}
+          subtitle={t("cases.fromSources.subtitle")}
           onClose={() => setFromSourcesOpen(false)}>
           <div className="modal-form">
             <div className="link-list">
@@ -1377,48 +1410,48 @@ export default function CasesPanel({ sources, busy, active = true, openRequest =
             </div>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || fromSelection.length === 0}
-                onClick={() => void createFromSources()}>Create cases</button>
+                onClick={() => void createFromSources()}>{t("cases.action.createCases")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setFromSourcesOpen(false)}>Cancel</button>
+                onClick={() => setFromSourcesOpen(false)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>
       )}
 
       {classOpen && (
-        <CaseModal title="New classification"
-          subtitle="Classifications group attributes for cases or files."
+        <CaseModal title={t("cases.action.newClassification")}
+          subtitle={t("cases.newClassification.subtitle")}
           onClose={() => setClassOpen(false)}>
           <div className="modal-form">
             <label className="field">
-              <span>Classification name</span>
+              <span>{t("cases.field.classificationName")}</span>
               <input autoFocus value={className}
                 onChange={(e) => setClassName(e.target.value)} disabled={busy} />
             </label>
             <label className="field">
-              <span>Kind</span>
+              <span>{t("cases.field.kind")}</span>
               <select value={classKind} onChange={(e) => setClassKind(e.target.value)} disabled={busy}>
-                <option value="case">Case classification</option>
-                <option value="file">File classification</option>
+                <option value="case">{t("cases.kind.case")}</option>
+                <option value="file">{t("cases.kind.file")}</option>
               </select>
             </label>
             <label className="field">
-              <span>First attribute name (optional)</span>
+              <span>{t("cases.field.firstAttributeName")}</span>
               <input value={attrName} onChange={(e) => setAttrName(e.target.value)} disabled={busy} />
             </label>
             <label className="field">
-              <span>Attribute type</span>
+              <span>{t("cases.field.attributeType")}</span>
               <select value={attrType} onChange={(e) => setAttrType(e.target.value)} disabled={busy}>
-                {DATA_TYPES.map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                {DATA_TYPES.map((value) => (
+                  <option key={value} value={value}>{dataTypeLabel(value, t)}</option>
                 ))}
               </select>
             </label>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || !className.trim()}
-                onClick={() => void createClassification()}>Create classification</button>
+                onClick={() => void createClassification()}>{t("cases.action.createClassification")}</button>
               <button className="btn ghost" disabled={busy}
-                onClick={() => setClassOpen(false)}>Cancel</button>
+                onClick={() => setClassOpen(false)}>{t("cases.action.cancel")}</button>
             </div>
           </div>
         </CaseModal>

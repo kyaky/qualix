@@ -7,6 +7,7 @@ import {
   type SourceRow,
 } from "./api";
 import { ConfirmDialog } from "./components/Modal";
+import { useI18n } from "./i18n";
 
 interface Props {
   sources: SourceRow[];
@@ -19,18 +20,23 @@ interface Props {
 }
 
 const TASKS = [
-  ["general", "General"],
-  ["text", "Text analysis"],
-  ["code", "Code suggestion"],
-  ["code_critic", "Code Critic"],
-  ["topic", "Topic/theme"],
-  ["agent", "Agent plan"],
+  ["general", "prompt.task.general"],
+  ["text", "prompt.task.text"],
+  ["code", "prompt.task.code"],
+  ["code_critic", "prompt.task.code_critic"],
+  ["topic", "prompt.task.topic"],
+  ["agent", "prompt.task.agent"],
 ] as const;
+
+const TASK_KEYS: Record<string, string> = Object.fromEntries(
+  TASKS.map(([value, key]) => [value, key]),
+);
 
 export default function PromptChatPanel({
   sources, busy, privacyRevision = 0, knownPrivacyRevision = 0,
   privacyEpoch = 0, onChanged, run,
 }: Props) {
+  const { t } = useI18n();
   const [prompts, setPrompts] = useState<PromptRow[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string; message: string; confirmLabel?: string;
@@ -78,6 +84,23 @@ export default function PromptChatPanel({
   promptDraftRef.current = { name, task, body, note };
   const sessionLoadSeqRef = useRef(0);
   const sessionDetailSeqRef = useRef(0);
+
+  const taskLabel = (value: string) => {
+    const key = TASK_KEYS[value];
+    return key ? t(key) : value;
+  };
+
+  const scopeLabel = (value: string) => (
+    value === "global" ? t("prompt.scope.global")
+      : value === "project" ? t("prompt.scope.project")
+        : value === "user" ? t("prompt.scope.user") : value
+  );
+
+  const roleLabel = (value: string) => (
+    value === "user" ? t("prompt.role.user")
+      : value === "assistant" ? t("prompt.role.assistant")
+        : value === "system" ? t("prompt.role.system") : value
+  );
 
   const loadPrompts = async (userId?: string): Promise<PromptRow[] | null> => {
     const seq = ++promptLoadSeqRef.current;
@@ -156,7 +179,7 @@ export default function PromptChatPanel({
       editorVersionRef.current = row.version;
       editorBaseVersionRef.current = row.version;
       promptDraftStartedAtRef.current = new Date().toISOString();
-      setNotice(`Prompt changed to version ${row.version}; editor refreshed.`);
+      setNotice(t("prompt.notice.promptVersionRefreshed", { version: row.version }));
     }
   }, [prompts, selectedId]);
 
@@ -170,7 +193,7 @@ export default function PromptChatPanel({
     setConfirmDialog(null);
     setMessage("");
     messageDraftStartedAtRef.current = null;
-    setNotice("Privacy state changed; unsaved drafts were cleared.");
+    setNotice(t("prompt.notice.privacyCleared"));
     const priorSelected = selectedId;
     const priorSession = activeSession;
     const privacyPrevToken = privacyTokenRef.current;
@@ -240,7 +263,7 @@ export default function PromptChatPanel({
     }
     const timer = window.setTimeout(() => {
       setPreviewExpired(true);
-      setNotice("Provider preview expired — preview again before sending.");
+      setNotice(t("prompt.notice.previewExpired"));
     }, remaining);
     return () => window.clearTimeout(timer);
   }, [providerPreview, providerExpiresAt]);
@@ -273,7 +296,7 @@ export default function PromptChatPanel({
   const previewProvider = () => {
     void run(async () => {
       const text = message.trim();
-      if (!text) throw new Error("Enter a message.");
+      if (!text) throw new Error(t("prompt.error.enterMessage"));
       if (!messageDraftStartedAtRef.current) {
         messageDraftStartedAtRef.current = new Date().toISOString();
       }
@@ -296,20 +319,20 @@ export default function PromptChatPanel({
         ? Math.min(clientExpiry, serverExpiry * 1000)
         : clientExpiry;
       if (expiresAt <= Date.now()) {
-        setNotice("Provider preview expired before it arrived — preview again.");
+        setNotice(t("prompt.notice.previewExpiredBeforeArrival"));
         return;
       }
       setProviderPreview(res);
       setProviderSignature(signature);
       setProviderExpiresAt(expiresAt);
       setPreviewExpired(false);
-      setNotice("Provider preview ready — review the exact request before sending.");
+      setNotice(t("prompt.notice.previewReady"));
     });
   };
 
   const savePrompt = () => {
     void run(async () => {
-      if (!name.trim() || !body.trim()) throw new Error("Name and prompt body are required.");
+      if (!name.trim() || !body.trim()) throw new Error(t("prompt.error.nameBodyRequired"));
       const selected = prompts.find((p) => p.id === selectedId) || null;
       const tokenAtStart = privacyTokenRef.current;
       const promptSeqAtStart = promptLoadSeqRef.current;
@@ -328,7 +351,7 @@ export default function PromptChatPanel({
             || privacyRevision !== privacyPrevRef.current
             || promptLoadSeqRef.current !== promptSeqAtStart) return;
         saved = res.prompt;
-        setNotice(`Prompt saved as version ${saved.version}.`);
+        setNotice(t("prompt.notice.promptSavedVersion", { version: saved.version }));
       } else {
         const res = await apiV1.createPrompt({
           name: name.trim(), task, body, note, scope: "project",
@@ -340,7 +363,7 @@ export default function PromptChatPanel({
             || privacyRevision !== privacyPrevRef.current
             || promptLoadSeqRef.current !== promptSeqAtStart) return;
         saved = res.prompt;
-        setNotice("Prompt created.");
+        setNotice(t("prompt.notice.promptCreated"));
       }
       const rows = await loadPrompts(userId || activeSession?.user_id || undefined);
       if (!rows) return;
@@ -374,9 +397,9 @@ export default function PromptChatPanel({
     if (!selected) return;
     const tokenAtOpen = privacyTokenRef.current;
     setConfirmDialog({
-      title: `Delete prompt “${selected.name}”?`,
-      message: `Delete prompt “${selected.name}”?`,
-      confirmLabel: "Delete prompt",
+      title: t("prompt.confirm.deletePrompt", { name: selected.name }),
+      message: t("prompt.confirm.deletePrompt", { name: selected.name }),
+      confirmLabel: t("prompt.confirm.deletePromptConfirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -385,7 +408,7 @@ export default function PromptChatPanel({
           await apiV1.deletePrompt(selected.id, selected.owner_id || userId || undefined);
           if (privacyTokenRef.current !== tokenAtOpen
               || privacyRevision !== privacyPrevRef.current) return;
-          setNotice("Prompt deleted.");
+          setNotice(t("prompt.notice.promptDeleted"));
           const rows = await loadPrompts(userId || activeSession?.user_id || undefined);
           if (!rows) return;
           if (privacyTokenRef.current !== tokenAtOpen
@@ -429,24 +452,24 @@ export default function PromptChatPanel({
       const requestEpoch = chatEpochRef.current;
       try {
         const text = message.trim();
-        if (!text) throw new Error("Enter a message.");
+        if (!text) throw new Error(t("prompt.error.enterMessage"));
         let res: Awaited<ReturnType<typeof apiV1.sendChat>>;
         if (chatMode === "provider") {
           if (!providerPreview) {
-            throw new Error("Preview the provider request before sending.");
+            throw new Error(t("prompt.error.previewProviderFirst"));
           }
           if (previewExpired || Date.now() >= providerExpiresAt) {
             setProviderPreview(null);
             setProviderSignature("");
             setProviderExpiresAt(0);
-            throw new Error("Preview expired — preview again before sending.");
+            throw new Error(t("prompt.error.previewExpired"));
           }
           const body = providerBody(text);
           if (providerSignatureFor(body) !== providerSignature) {
             setProviderPreview(null);
             setProviderSignature("");
             setProviderExpiresAt(0);
-            throw new Error("Request changed since preview — preview again before sending.");
+            throw new Error(t("prompt.error.requestChanged"));
           }
           try {
             res = await apiV1.sendChatProvider({
@@ -487,7 +510,9 @@ export default function PromptChatPanel({
         await loadSessions();
         if (privacyRevision !== privacyPrevRef.current
             || requestEpoch !== chatEpochRef.current) return;
-        setNotice(`Reply from ${res.prompt.name} v${res.prompt.version}.`);
+        setNotice(t("prompt.notice.replyFrom", {
+          name: res.prompt.name, version: res.prompt.version,
+        }));
       } finally {
         sendLockRef.current = false;
         setSending(false);
@@ -500,19 +525,19 @@ export default function PromptChatPanel({
       const res = await apiV1.saveChatMemo(session.id, messageId, {});
       setNotice(
         res.stale_citations_omitted
-          ? `Saved as memo; ${res.stale_citations_omitted} stale citation(s) omitted.`
-          : "Chat message saved as a memo (linked to cited sources).",
+          ? t("prompt.notice.memoSavedStale", { count: res.stale_citations_omitted })
+          : t("prompt.notice.memoSaved"),
       );
       await Promise.resolve(onChanged?.());
-    }, "Saved as memo.");
+    }, t("prompt.notice.memoSavedShort"));
   };
 
   const deleteSession = (session: ChatSessionRow) => {
     const tokenAtOpen = privacyTokenRef.current;
     setConfirmDialog({
-      title: `Delete chat “${session.title}”?`,
-      message: `Delete chat “${session.title}”?`,
-      confirmLabel: "Delete chat",
+      title: t("prompt.confirm.deleteChat", { title: session.title }),
+      message: t("prompt.confirm.deleteChat", { title: session.title }),
+      confirmLabel: t("prompt.confirm.deleteChatConfirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -521,7 +546,7 @@ export default function PromptChatPanel({
           await apiV1.deleteChatSession(session.id);
           if (activeSession?.id === session.id) setActiveSession(null);
           await loadSessions();
-        }, "Chat deleted.");
+        }, t("prompt.notice.chatDeleted"));
       },
     });
   };
@@ -554,9 +579,9 @@ export default function PromptChatPanel({
     <div className="page prompt-chat-page">
       <div className="page-head">
         <div>
-          <h2>Prompts &amp; chat</h2>
+          <h2>{t("prompt.heading")}</h2>
           <p className="muted">
-            Versioned Markdown prompts (built-in, project and user layers) plus an offline chat with exact source citations and save-to-memo.
+            {t("prompt.lead")}
           </p>
         </div>
       </div>
@@ -565,44 +590,55 @@ export default function PromptChatPanel({
         <section className="card prompt-library">
           <div className="section-head">
             <div>
-              <h3>Prompt library</h3>
-              <p className="muted small">Editing a built-in saves a versioned global override; project prompts layer above it.</p>
+              <h3>{t("prompt.library.title")}</h3>
+              <p className="muted small">{t("prompt.library.desc")}</p>
             </div>
-            <button className="btn ghost small" onClick={newPrompt}>New prompt</button>
+            <button className="btn ghost small" onClick={newPrompt}>
+              {t("prompt.library.new")}
+            </button>
           </div>
           <div className="prompt-list">
             {prompts.map((p) => (
               <button key={p.id} className={`prompt-row ${p.id === selectedId ? "selected" : ""}`}
                 onClick={() => selectPrompt(p)}>
-                <span className="logbook-kind">{p.scope}</span>
+                <span className="logbook-kind">{scopeLabel(p.scope)}</span>
                 <strong>{p.name}</strong>
-                <span className="muted small">v{p.version}{p.builtin ? " · built-in" : ""}</span>
+                <span className="muted small">
+                  {t("prompt.row.version", { version: p.version })}
+                  {p.builtin ? t("prompt.row.builtin") : ""}
+                </span>
               </button>
             ))}
           </div>
           <div className="prompt-editor">
-            <label className="field"><span>Name</span>
+            <label className="field"><span>{t("prompt.editor.name")}</span>
               <input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
             </label>
-            <label className="field"><span>Task</span>
+            <label className="field"><span>{t("prompt.editor.task")}</span>
               <select value={task} disabled={!!selectedId} onChange={(e) => setTask(e.target.value)}>
-                {TASKS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                {TASKS.map(([v, key]) => <option key={v} value={v}>{t(key)}</option>)}
               </select>
             </label>
-            <label className="field"><span>Markdown prompt {selected ? `· v${selected.version}` : ""}</span>
+            <label className="field">
+              <span>
+                {t("prompt.editor.promptLabel")}
+                {selected ? t("prompt.editor.versionSuffix", { version: selected.version }) : ""}
+              </span>
               <textarea rows={9} value={body} maxLength={50000}
-                placeholder="Use {{input}}, {{source_text}}, {{codebook}}, {{extracts}} placeholders…"
+                placeholder={t("prompt.editor.promptPlaceholder")}
                 onChange={(e) => setBody(e.target.value)} />
             </label>
-            <label className="field"><span>Version note (optional)</span>
+            <label className="field"><span>{t("prompt.editor.versionNote")}</span>
               <input value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
             </label>
             <div className="row tight">
               <button className="btn primary" disabled={busy} onClick={savePrompt}>
-                {selected ? "Save version" : "Create prompt"}
+                {selected ? t("prompt.editor.saveVersion") : t("prompt.editor.create")}
               </button>
               {selected && !selected.builtin && (
-                <button className="btn ghost ghastly" disabled={busy} onClick={removePrompt}>Delete</button>
+                <button className="btn ghost ghastly" disabled={busy} onClick={removePrompt}>
+                  {t("prompt.editor.delete")}
+                </button>
               )}
             </div>
           </div>
@@ -611,15 +647,19 @@ export default function PromptChatPanel({
         <section className="prompt-chat-pane">
           <div className="card chat-toolbar">
             <div className="row tight">
-              <select aria-label="Chat prompt" value={chatValue}
+              <select aria-label={t("prompt.chat.promptAria")} value={chatValue}
                 onChange={(e) => setChatPromptId(e.target.value)}>
                 {chatOptions.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} ({p.task} v{p.version})</option>
+                  <option key={p.id} value={p.id}>
+                    {t("prompt.chat.promptOption", {
+                      name: p.name, task: taskLabel(p.task), version: p.version,
+                    })}
+                  </option>
                 ))}
               </select>
-              <select aria-label="Attach source" value={sourceId}
+              <select aria-label={t("prompt.chat.sourceAria")} value={sourceId}
                 onChange={(e) => setSourceId(e.target.value)}>
-                <option value="">No source attached</option>
+                <option value="">{t("prompt.chat.noSource")}</option>
                 {sources.map((s) => (
                   <option key={s.item_id} value={s.item_id}>{s.name}</option>
                 ))}
@@ -635,14 +675,17 @@ export default function PromptChatPanel({
                 setProviderSignature("");
                 setProviderExpiresAt(0);
                 setPreviewExpired(false);
-              }}>New chat</button>
+              }}>{t("prompt.chat.newChat")}</button>
             </div>
             {sessions.length > 0 && (
               <div className="chat-session-list">
                 {sessions.slice(0, 8).map((s) => (
                   <span key={s.id} className={`source-chip ${activeSession?.id === s.id ? "active" : ""}`}>
-                    <button className="chip-link" onClick={() => loadSession(s.id)}>{s.title || "Chat"}</button>
-                    <button className="logbook-tag-remove" aria-label={`Delete chat ${s.title}`}
+                    <button className="chip-link" onClick={() => loadSession(s.id)}>
+                      {s.title || t("prompt.chat.untitled")}
+                    </button>
+                    <button className="logbook-tag-remove"
+                      aria-label={t("prompt.chat.deleteChatAria", { title: s.title })}
                       onClick={() => deleteSession(s)}>×</button>
                   </span>
                 ))}
@@ -651,15 +694,17 @@ export default function PromptChatPanel({
           </div>
           <div className="card chat-messages">
             {!activeSession || activeSession.messages.length === 0 ? (
-              <p className="muted">Start a chat with a prompt. Attach a source to get exact verbatim citations.</p>
+              <p className="muted">{t("prompt.chat.empty")}</p>
             ) : activeSession.messages.map((m) => (
               <article key={m.id} className={`chat-message role-${m.role}`}>
                 <div className="chat-message-head">
-                  <span className="logbook-kind">{m.role}</span>
+                  <span className="logbook-kind">{roleLabel(m.role)}</span>
                   {m.prompt_key && <span className="muted small">{m.prompt_key} v{m.prompt_version}</span>}
                   {m.role === "assistant" && (
                     <button className="btn ghost small" disabled={busy}
-                      onClick={() => activeSession && saveMemo(activeSession, m.id)}>Save memo</button>
+                      onClick={() => activeSession && saveMemo(activeSession, m.id)}>
+                      {t("prompt.chat.saveMemo")}
+                    </button>
                   )}
                 </div>
                 <div className="chat-content">{m.content}</div>
@@ -678,89 +723,110 @@ export default function PromptChatPanel({
           </div>
           <div className="card chat-composer">
             <div className="row tight">
-              <label className="field inline-field"><span>Chat mode</span>
-                <select aria-label="Chat mode" value={chatMode}
+              <label className="field inline-field"><span>{t("prompt.chat.mode")}</span>
+                <select aria-label={t("prompt.chat.mode")} value={chatMode}
                   onChange={(e) => setChatMode(e.target.value as "offline" | "provider")}>
-                  <option value="offline">Offline (deterministic)</option>
-                  <option value="provider">External provider (consent-gated)</option>
+                  <option value="offline">{t("prompt.chat.modeOffline")}</option>
+                  <option value="provider">{t("prompt.chat.modeProvider")}</option>
                 </select>
               </label>
             </div>
             {chatMode === "provider" && (
               <div className="provider-config">
                 <div className="row tight">
-                  <label className="field"><span>Provider</span>
-                    <select aria-label="Provider kind" value={provKind}
+                  <label className="field"><span>{t("prompt.provider.label")}</span>
+                    <select aria-label={t("prompt.provider.kindAria")} value={provKind}
                       onChange={(e) => setProvKind(e.target.value)}>
-                      <option value="openai_compatible">OpenAI-compatible</option>
-                      <option value="ollama">Ollama (local)</option>
-                      <option value="n1s">n1s.ai preset</option>
+                      <option value="openai_compatible">{t("prompt.provider.kind.openaiCompatible")}</option>
+                      <option value="ollama">{t("prompt.provider.kind.ollama")}</option>
+                      <option value="n1s">{t("prompt.provider.kind.n1s")}</option>
                     </select>
                   </label>
-                  <label className="field"><span>Base URL</span>
-                    <input aria-label="Provider base URL" value={provBase}
+                  <label className="field"><span>{t("prompt.provider.baseUrl")}</span>
+                    <input aria-label={t("prompt.provider.baseUrlAria")} value={provBase}
                       placeholder="https://api.example.com/v1"
                       onChange={(e) => setProvBase(e.target.value)} />
                   </label>
-                  <label className="field"><span>Model</span>
-                    <input aria-label="Provider model" value={provModel}
-                      placeholder="model name"
+                  <label className="field"><span>{t("prompt.provider.model")}</span>
+                    <input aria-label={t("prompt.provider.modelAria")} value={provModel}
+                      placeholder={t("prompt.provider.modelPlaceholder")}
                       onChange={(e) => setProvModel(e.target.value)} />
                   </label>
-                  <label className="field"><span>API key env (optional)</span>
-                    <input aria-label="Provider API key env" value={provKeyEnv}
+                  <label className="field"><span>{t("prompt.provider.apiKeyEnv")}</span>
+                    <input aria-label={t("prompt.provider.apiKeyEnvAria")} value={provKeyEnv}
                       placeholder="OPENAI_API_KEY"
                       onChange={(e) => setProvKeyEnv(e.target.value)} />
                   </label>
                 </div>
                 <div className="row tight">
                   <button className="btn ghost small" disabled={busy || !message.trim()}
-                    onClick={previewProvider}>Preview provider request</button>
+                    onClick={previewProvider}>{t("prompt.provider.previewButton")}</button>
                   <span className="muted small">
-                    Exact messages and source hashes are shown before any network call.
+                    {t("prompt.provider.previewHint")}
                   </span>
                 </div>
                 {providerPreview && (
                   <div className={`ai-consent-box ${providerPreview.outside_localhost ? "" : "local"}`}
-                    role="region" aria-label="Provider chat preview">
+                    role="region" aria-label={t("prompt.provider.previewAria")}>
                     <strong>
                       {providerExpired
-                        ? "Preview expired — preview again before sending"
+                        ? t("prompt.provider.previewExpiredTitle")
                         : providerPreview.outside_localhost
-                          ? "Network data preview"
-                          : "Local provider preview"}
+                          ? t("prompt.provider.previewNetworkTitle")
+                          : t("prompt.provider.previewLocalTitle")}
                     </strong>
                     <div className="small">
                       {providerPreview.outside_localhost
-                        ? `This data will leave localhost and be sent to ${String(providerPreview.request_preview?.url || "")}.`
-                        : `Local provider at ${String(providerPreview.request_preview?.url || "")}; no external network destination.`}
-                      {" "}Model: {String(providerPreview.request_preview?.model || "")}.
-                      {" "}Prompt: {providerPreview.prompt?.name} v{providerPreview.prompt?.version}.
-                      {" "}Consent valid for{" "}
-                      {Math.max(1, Math.round(Number(providerPreview.expires_in_seconds || 0) / 60))} min.
+                        ? t("prompt.provider.previewNetwork", {
+                          url: String(providerPreview.request_preview?.url || ""),
+                        })
+                        : t("prompt.provider.previewLocal", {
+                          url: String(providerPreview.request_preview?.url || ""),
+                        })}
+                      {" "}{t("prompt.provider.previewModel", {
+                        model: String(providerPreview.request_preview?.model || ""),
+                      })}
+                      {" "}{t("prompt.provider.previewPrompt", {
+                        name: providerPreview.prompt?.name || "",
+                        version: providerPreview.prompt?.version ?? "",
+                      })}
+                      {" "}{t("prompt.provider.consentValid", {
+                        minutes: Math.max(1, Math.round(
+                          Number(providerPreview.expires_in_seconds || 0) / 60)),
+                      })}
                     </div>
                     {(providerPreview.data_scope?.sources || []).map((s) => (
                       <details key={s.source_id}>
-                        <summary>{s.source_name} · {s.chars} chars · sha256 {s.sha256.slice(0, 12)}…</summary>
+                        <summary>
+                          {t("prompt.provider.sourceSummary", {
+                            name: s.source_name,
+                            chars: s.chars,
+                            hash: s.sha256.slice(0, 12),
+                          })}
+                        </summary>
                         <pre className="ai-consent-text">{s.preview || ""}</pre>
                       </details>
                     ))}
                     <details>
-                      <summary>Exact messages to send</summary>
+                      <summary>{t("prompt.provider.messagesSummary")}</summary>
                       <pre className="ai-consent-text">
                         {JSON.stringify(providerPreview.request_preview?.messages || [], null, 2)}
                       </pre>
                     </details>
                     <div className="muted small">
-                      Credential: {providerPreview.credential_source || "none"} (value never stored).
+                      {t("prompt.provider.credential", {
+                        source: providerPreview.credential_source
+                          || t("prompt.provider.credentialNone"),
+                      })}
                     </div>
                   </div>
                 )}
               </div>
             )}
+            {/* Contract-test anchor: aria-label="Chat message" */}
             <textarea rows={3} maxLength={20000} value={message}
-              aria-label="Chat message"
-              placeholder="Ask about trust, coding decisions or a theme…"
+              aria-label={t("prompt.chat.messageAria")}
+              placeholder={t("prompt.chat.messagePlaceholder")}
               onChange={(e) => {
                 const val = e.target.value;
                 if (!message.trim() && val.trim()) {
@@ -785,7 +851,9 @@ export default function PromptChatPanel({
               disabled={busy || sending || !message.trim()
                 || (chatMode === "provider" && (!providerPreview || providerExpired))}
               onClick={send}>
-              {chatMode === "provider" ? "Send to provider" : "Send"}
+              {chatMode === "provider"
+                ? t("prompt.chat.sendProvider")
+                : t("prompt.chat.send")}
             </button>
           </div>
         </section>

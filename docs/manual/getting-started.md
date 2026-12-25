@@ -238,10 +238,7 @@ project. The native Tauri menu rebuilds with the saved language on launch or
 the next project switch. Project content, code names, query syntax, serialized
 enum values and audit records are never translated.
 
-Coverage is incremental: navigation, overview, source import, coding, privacy,
-survey import, dataset grid and core classic workspace chrome are translated
-first; specialist panels that are not yet translated fall back to English.
-This selector and native media extraction are included in v0.1.2.
+All React workbench panels are translated, including navigation, overview, sources, coding, codebook, cases, framework matrices, compare, reports, explore, QDPX, search, memos, logbook, prompts/chat, AI, privacy, audit, dataset grid, survey import and dialogs. The classic workspace translates its core chrome, navigation, welcome, coding and import flows; some specialist classic HTML views may still fall back to English. This selector and native media extraction are included in v0.1.2.
 
 ## 9. Troubleshooting
 

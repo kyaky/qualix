@@ -7,6 +7,7 @@ import {
   type ReportSummaryResponse,
 } from "./api";
 import { ConfirmDialog } from "./components/Modal";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
 
 interface Props {
   busy: boolean;
@@ -21,33 +22,37 @@ interface Props {
   onQuarantineChange?: (quarantined: boolean) => void;
 }
 
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
+
 const BLOCKS: Array<[string, string]> = [
-  ["summary", "Summary"],
-  ["codebook", "Codebook"],
-  ["extracts", "Extracts"],
-  ["code_by_document", "Code × document"],
-  ["memos", "Memos"],
-  ["cases", "Cases"],
-  ["matrices", "Matrices"],
-  ["frameworks", "Frameworks"],
-  ["ai_statement", "AI-use statement"],
-  ["relationships", "Relationships"],
+  ["summary", "reports.block.summary"],
+  ["codebook", "reports.block.codebook"],
+  ["extracts", "reports.block.extracts"],
+  ["code_by_document", "reports.block.codeByDocument"],
+  ["memos", "reports.block.memos"],
+  ["cases", "reports.block.cases"],
+  ["matrices", "reports.block.matrices"],
+  ["frameworks", "reports.block.frameworks"],
+  ["ai_statement", "reports.block.aiStatement"],
+  ["relationships", "reports.block.relationships"],
 ];
 
 const FORMATS: Array<[string, string, string]> = [
-  ["markdown", "Markdown", "md"],
-  ["html", "HTML", "html"],
-  ["json", "JSON bundle", "json"],
+  ["markdown", "reports.format.markdown", "md"],
+  ["html", "reports.format.html", "html"],
+  ["json", "reports.format.json", "json"],
 ];
 
-function formatLabel(format: string): string {
-  return FORMATS.find(([value]) => value === format)?.[1] || format;
+function formatLabel(format: string, t: Translate): string {
+  const key = FORMATS.find(([value]) => value === format)?.[1];
+  return key ? t(key) : format;
 }
 
 export default function ReportsPanel({
   busy, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey,
   run, onChanged, onPrivacyAdopted, quarantined = false, onQuarantineChange,
 }: Props) {
+  const { t } = useI18n();
   const [summary, setSummary] = useState<ReportSummaryResponse | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string; message: string; confirmLabel?: string;
@@ -133,7 +138,7 @@ export default function ReportsPanel({
       if (rev < effectivePrivacyRef.current) {
         state.rejected = true;
         if (mountedRef.current && seq === listSeqRef.current) {
-          setLoadError("Report data changed; reload required.");
+          setLoadError(t("reports.error.dataChanged"));
           quarantineLocal();
         }
         return;
@@ -181,7 +186,7 @@ export default function ReportsPanel({
       localQuarantinedRef.current = false;
       setLocalQuarantined(false);
     }
-  }, [clearSensitiveLocal, setLocalQuarantined, quarantineLocal]);
+  }, [clearSensitiveLocal, setLocalQuarantined, quarantineLocal, t]);
 
   useEffect(() => {
     void loadLists();
@@ -256,9 +261,9 @@ export default function ReportsPanel({
   const saveReport = () =>
     run(
       async () => {
-        if (localQuarantined) throw new Error("Reload report data before saving.");
-        if (!name.trim()) throw new Error("Report name is required.");
-        if (blocks.length === 0) throw new Error("Choose at least one report block.");
+        if (localQuarantined) throw new Error(t("reports.error.reloadBeforeSave"));
+        if (!name.trim()) throw new Error(t("reports.error.nameRequired"));
+        if (blocks.length === 0) throw new Error(t("reports.error.chooseBlock"));
         const seq = ++mutationSeqRef.current;
         const generation = effectivePrivacyRef.current;
         const res = await apiV1.saveReport({
@@ -271,21 +276,21 @@ export default function ReportsPanel({
             || generation !== effectivePrivacyRef.current
             || localQuarantinedRef.current) return;
         setName("");
-        setLocalNotice(`Saved report: ${res.report.name}`);
+        setLocalNotice(t("reports.notice.saved", { name: res.report.name }));
         setSelectedId(res.report.item_id);
         await loadLists();
         await onChanged();
       },
-      "Report saved.",
+      t("reports.notice.saveOk"),
     );
 
   const deleteReport = (row: ReportRow) => {
     const generationAtOpen = effectivePrivacyRef.current;
     const tokenAtOpen = privacyTokenRef.current;
     setConfirmDialog({
-      title: `Delete report “${row.name}”?`,
-      message: `Delete report “${row.name}”?`,
-      confirmLabel: "Delete report",
+      title: t("reports.confirm.deleteTitle", { name: row.name }),
+      message: t("reports.confirm.deleteMessage", { name: row.name }),
+      confirmLabel: t("reports.confirm.deleteConfirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -300,12 +305,12 @@ export default function ReportsPanel({
             if (!mountedRef.current || seq !== mutationSeqRef.current
                 || generation !== effectivePrivacyRef.current
                 || localQuarantinedRef.current) return;
-            setLocalNotice(`Deleted report: ${row.name}`);
+            setLocalNotice(t("reports.notice.deleted", { name: row.name }));
             if (selectedId === row.item_id) setSelectedId(null);
             await loadLists();
             await onChanged();
           },
-          "Report deleted.",
+          t("reports.notice.deleteOk"),
         );
       },
     });
@@ -314,12 +319,12 @@ export default function ReportsPanel({
   const downloadReport = (row: ReportRow) =>
     run(
       async () => {
-        if (localQuarantined) throw new Error("Reload report data before downloading.");
+        if (localQuarantined) throw new Error(t("reports.error.reloadBeforeDownload"));
         const fmt = FORMATS.find(([value]) => value === row.format)?.[2]
           || (row.format === "md" ? "md" : row.format);
         await downloadProjectExport(fmt, undefined, row.item_id);
       },
-      "Report downloaded.",
+      t("reports.notice.downloadOk"),
     );
 
   const summaryLines = useMemo(() => {
@@ -331,52 +336,52 @@ export default function ReportsPanel({
     <div className="page reports-page">
       <div className="page-head">
         <div>
-          <h2>Reports</h2>
+          <h2>{t("reports.title")}</h2>
           <p className="muted">
-            Review project summary statistics, save configurable export reports and download them.
+            {t("reports.subtitle")}
           </p>
         </div>
         <div className="page-actions">
           <button className="btn subtle" disabled={busy || localQuarantined}
-            onClick={() => void loadLists()}>Refresh</button>
+            onClick={() => void loadLists()}>{t("reports.refresh")}</button>
         </div>
       </div>
 
       {localQuarantined && (
         <div className="warning-box" role="status">
-          <strong>Report data was cleared after a data change. Refresh to continue.</strong>
+          <strong>{t("reports.warning.cleared")}</strong>
           <div>
             <button className="btn subtle compact" disabled={busy}
-              onClick={() => void loadLists()}>Retry</button>
+              onClick={() => void loadLists()}>{t("reports.retry")}</button>
           </div>
         </div>
       )}
       {loadError && (
         <div className="warning-box" role="alert">
-          <strong>Could not load reports: {loadError}</strong>
+          <strong>{t("reports.loadError", { error: loadError })}</strong>
           <div>
             <button className="btn subtle compact" disabled={busy}
-              onClick={() => void loadLists()}>Retry</button>
+              onClick={() => void loadLists()}>{t("reports.retry")}</button>
           </div>
         </div>
       )}
       {localNotice && (
         <div className="notice" role="status">
           <span>{localNotice}</span>
-          <button className="link-btn" onClick={() => setLocalNotice(null)}>Dismiss</button>
+          <button className="link-btn" onClick={() => setLocalNotice(null)}>{t("reports.dismiss")}</button>
         </div>
       )}
 
       <div className="reports-layout">
-        <aside className="card reports-list" aria-label="Saved reports">
+        <aside className="card reports-list" aria-label={t("reports.listAria")}>
           <div className="card-head">
-            <h3>Saved reports <span className="count-pill">{localQuarantined ? "—" : reports.length}</span></h3>
+            <h3>{t("reports.savedHeading")} <span className="count-pill">{localQuarantined ? "-" : reports.length}</span></h3>
           </div>
           {localQuarantined ? (
-            <p className="muted small">Saved reports are hidden until fresh data loads.</p>
+            <p className="muted small">{t("reports.hidden")}</p>
           ) : reports.length === 0 ? (
             <p className="muted small">
-              No saved reports yet. Configure a report on the right and save it.
+              {t("reports.empty")}
             </p>
           ) : (
             <div className="saved-matrix-list">
@@ -388,16 +393,16 @@ export default function ReportsPanel({
                     onClick={() => setSelectedId(row.item_id)}>
                     <strong>{row.name}</strong>
                     <span className="muted small">
-                      {formatLabel(row.format)} · {row.modified_at}
+                      {formatLabel(row.format, t)} · {row.modified_at}
                     </span>
                   </button>
                   <div className="report-item-actions">
                     <button className="btn subtle compact" disabled={busy || localQuarantined}
-                      aria-label={`Download report ${row.name}`}
-                      onClick={() => void downloadReport(row)}>Download</button>
+                      aria-label={t("reports.downloadAria", { name: row.name })}
+                      onClick={() => void downloadReport(row)}>{t("reports.download")}</button>
                     <button className="btn ghost compact" disabled={busy || localQuarantined}
-                      aria-label={`Delete report ${row.name}`}
-                      onClick={() => deleteReport(row)}>Delete</button>
+                      aria-label={t("reports.deleteAria", { name: row.name })}
+                      onClick={() => deleteReport(row)}>{t("reports.delete")}</button>
                   </div>
                 </div>
               ))}
@@ -406,50 +411,50 @@ export default function ReportsPanel({
         </aside>
 
         <div className="reports-main">
-          <section className="card" aria-label="Save new report">
+          <section className="card" aria-label={t("reports.createSectionAria")}>
             <div className="card-head">
               <div>
-                <h3>Create report</h3>
-                <p className="muted small">Choose content blocks and redaction mode, then save.</p>
+                <h3>{t("reports.createHeading")}</h3>
+                <p className="muted small">{t("reports.createHint")}</p>
               </div>
             </div>
             <div className="modal-form">
               <label className="field">
-                <span>Report name</span>
+                <span>{t("reports.nameLabel")}</span>
                 <input value={name} disabled={busy || localQuarantined}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Q4 synthesis report" />
+                  placeholder={t("reports.namePlaceholder")} />
               </label>
               <div className="report-form-row">
                 <label className="field">
-                  <span>Format</span>
+                  <span>{t("reports.formatLabel")}</span>
                   <select value={format} disabled={busy || localQuarantined}
                     onChange={(e) => setFormat(e.target.value)}>
-                    {FORMATS.map(([value, label]) => (
-                      <option key={value} value={value}>{label}</option>
+                    {FORMATS.map(([value, labelKey]) => (
+                      <option key={value} value={value}>{t(labelKey)}</option>
                     ))}
                   </select>
                 </label>
                 <label className="field">
-                  <span>Redaction</span>
+                  <span>{t("reports.redactionLabel")}</span>
                   <select value={redaction} disabled={busy || localQuarantined}
                     onChange={(e) => setRedaction(e.target.value as typeof redaction)}>
-                    <option value="masked">Masked (pseudonyms + PII patterns)</option>
-                    <option value="none">None (internal copy)</option>
-                    <option value="consented">Consented only</option>
+                    <option value="masked">{t("reports.redaction.masked")}</option>
+                    <option value="none">{t("reports.redaction.none")}</option>
+                    <option value="consented">{t("reports.redaction.consented")}</option>
                   </select>
                 </label>
               </div>
               <fieldset className="report-blocks">
-                <legend>Content blocks ({blocks.length})</legend>
+                <legend>{t("reports.blocksLegend", { count: blocks.length })}</legend>
                 <div className="report-block-grid">
-                  {BLOCKS.map(([id, label]) => (
+                  {BLOCKS.map(([id, labelKey]) => (
                     <label key={id} className="check-row">
                       <input type="checkbox" disabled={busy || localQuarantined}
                         checked={blocks.includes(id)}
                         onChange={() => setBlocks((prev) =>
                           prev.includes(id) ? prev.filter((b) => b !== id) : [...prev, id])} />
-                      <span>{label}</span>
+                      <span>{t(labelKey)}</span>
                     </label>
                   ))}
                 </div>
@@ -457,56 +462,55 @@ export default function ReportsPanel({
               <div className="inline-actions">
                 <button className="btn primary"
                   disabled={busy || localQuarantined || !name.trim() || blocks.length === 0}
-                  onClick={() => void saveReport()}>Save report</button>
+                  onClick={() => void saveReport()}>{t("reports.save")}</button>
               </div>
             </div>
           </section>
 
-          <section className="card" aria-label="Report preview">
+          <section className="card" aria-label={t("reports.previewAria")}>
             <div className="card-head">
               <div>
-                <h3>{detail ? detail.name : "Report preview"}</h3>
+                <h3>{detail ? detail.name : t("reports.previewHeading")}</h3>
                 {detail && (
                   <p className="muted small">
-                    {formatLabel(detail.format)} · {detail.template}
+                    {formatLabel(detail.format, t)} · {detail.template}
                   </p>
                 )}
               </div>
             </div>
             {localQuarantined ? (
-              <p className="muted">Report content is hidden until fresh project data is loaded.</p>
+              <p className="muted">{t("reports.previewHidden")}</p>
             ) : detailLoading ? (
-              <p className="muted small">Loading report preview…</p>
+              <p className="muted small">{t("reports.previewLoading")}</p>
             ) : detail ? (
               <>
-                <pre className="report-preview" tabIndex={0} aria-label={`Preview of ${detail.name}`}>
+                <pre className="report-preview" tabIndex={0} aria-label={t("reports.previewOf", { name: detail.name })}>
                   {detail.content}
                 </pre>
                 <p className="muted small">
-                  Preview shows the saved snapshot. Download regenerates the report from the saved
-                  configuration and current project data.
+                  {t("reports.previewNote")}
                 </p>
               </>
             ) : (
-              <p className="muted small">Select a saved report to preview its content.</p>
+              <p className="muted small">{t("reports.previewEmpty")}</p>
             )}
           </section>
 
-          <section className="card" aria-label="Project summary">
+          <section className="card" aria-label={t("reports.summaryAria")}>
             <div className="card-head">
               <div>
-                <h3>Live project summary</h3>
-                <p className="muted small">Current statistics and synthesis snapshot.</p>
+                <h3>{t("reports.summaryHeading")}</h3>
+                <p className="muted small">{t("reports.summarySubtitle")}</p>
               </div>
             </div>
             {localQuarantined ? (
-              <p className="muted small">Summary is hidden until fresh data loads.</p>
+              <p className="muted small">{t("reports.summaryHidden")}</p>
             ) : loadError ? (
-              <p className="muted small">Summary unavailable.</p>
+              <p className="muted small">{t("reports.summaryUnavailable")}</p>
             ) : summaryLines.length === 0 ? (
-              <p className="muted small">Loading summary…</p>
+              <p className="muted small">{t("reports.summaryLoading")}</p>
             ) : (
-              <pre className="report-summary" tabIndex={0} aria-label="Live project summary">
+              <pre className="report-summary" tabIndex={0} aria-label={t("reports.summaryHeading")}>
                 {summaryLines.join("\n")}
               </pre>
             )}

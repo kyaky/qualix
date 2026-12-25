@@ -9,6 +9,9 @@ import {
   type SavedMatrixRow,
   type SourceRow,
 } from "./api";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
+
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
 
 interface Props {
   sources: SourceRow[];
@@ -44,6 +47,7 @@ function operandLabel(
   sources: SourceRow[],
   cases: CaseRecord[],
   attrNames: Map<string, string>,
+  t: Translate,
 ): string {
   const d = desc as Record<string, unknown>;
   const kind = d.kind;
@@ -59,19 +63,22 @@ function operandLabel(
   if (kind === "code") {
     if (typeof d.id === "string") return codeName(d.id);
     if (Array.isArray(d.ids)) return d.ids.map(codeName).join(" + ");
-    return "Code";
+    return t("compare.operand.code");
   }
   if (kind === "items") {
     if (Array.isArray(d.ids)) return d.ids.map(itemName).join(" + ");
-    return "Items";
+    return t("compare.operand.items");
   }
   if (kind === "attribute_value") {
     const attr = typeof d.attribute_id === "string"
       ? attrNames.get(d.attribute_id) || d.attribute_id.slice(0, 8)
-      : "Attribute";
-    return `${attr}: ${String(d.value ?? "")}`;
+      : t("compare.attribute");
+    return t("compare.attributeValueLabel", {
+      attribute: attr,
+      value: String(d.value ?? ""),
+    });
   }
-  return String(kind || "Operand");
+  return String(kind || t("compare.operand.fallback"));
 }
 
 function buildOperandLabels(
@@ -80,13 +87,15 @@ function buildOperandLabels(
   sources: SourceRow[],
   cases: CaseRecord[],
   attrNames: Map<string, string>,
+  t: Translate,
 ): string[] {
   if (!Array.isArray(descriptors)) return [];
   return descriptors.map((d) =>
-    operandLabel((d || {}) as Record<string, unknown>, codes, sources, cases, attrNames));
+    operandLabel((d || {}) as Record<string, unknown>, codes, sources, cases, attrNames, t));
 }
 
 export default function ComparePanel({ sources, codes, busy, privacyRevision, knownPrivacyRevision, privacyEpoch, refreshKey, run, onChanged, onPrivacyAdopted, quarantined = false, onQuarantineChange }: Props) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<Mode>("code_attr");
   const [cases, setCases] = useState<CaseRecord[]>([]);
   const [attributeValues, setAttributeValues] = useState<CasesResponse["attribute_values"]>([]);
@@ -365,13 +374,13 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
     run(
       async () => {
         if (localQuarantined) {
-          throw new Error("Reload comparison data before running another query.");
+          throw new Error(t("compare.error.reloadBeforeRun"));
         }
         const seq = ++querySeqRef.current;
         const privacyAtStart = effectivePrivacyRef.current;
         setDrill(null);
         if (mode === "crosstab") {
-          if (!rowAttrId || !colAttrId) throw new Error("Choose both a row attribute and a column attribute.");
+          if (!rowAttrId || !colAttrId) throw new Error(t("compare.error.chooseBothAttributes"));
           let res;
           try {
             res = await apiV1.runCrosstab({
@@ -386,7 +395,10 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
           if (seq !== querySeqRef.current
               || effectivePrivacyRef.current !== privacyAtStart) return;
           setResult({
-            title: `${attrNames.get(rowAttrId) || "Attribute"} × ${attrNames.get(colAttrId) || "Attribute"} (cases)`,
+            title: t("compare.result.crosstabTitle", {
+              row: attrNames.get(rowAttrId) || t("compare.attribute"),
+              col: attrNames.get(colAttrId) || t("compare.attribute"),
+            }),
             rowLabels: res.rows,
             colLabels: res.columns,
             cells: res.cells,
@@ -395,23 +407,26 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
           setTransposed(false);
           return;
         }
-        if (rowCodes.length === 0) throw new Error("Choose at least one row code.");
+        if (rowCodes.length === 0) throw new Error(t("compare.error.chooseRowCodes"));
         let columns: MatrixOperand[] = [];
         let colLabels: string[] = [];
         if (mode === "code_code") {
-          if (colCodes.length === 0) throw new Error("Choose at least one column code.");
+          if (colCodes.length === 0) throw new Error(t("compare.error.chooseColumnCodes"));
           columns = colCodes.map((id) => ({ kind: "code" as const, id }));
           colLabels = colCodes.map((id) =>
             codes.find((c) => c.code_id === id)?.name || id.slice(0, 8));
         } else if (mode === "code_attr") {
-          if (!attrId) throw new Error("Choose an attribute.");
-          if (attrValues.length === 0) throw new Error("Choose at least one attribute value.");
+          if (!attrId) throw new Error(t("compare.error.chooseAttribute"));
+          if (attrValues.length === 0) throw new Error(t("compare.error.chooseAttributeValues"));
           columns = attrValues.map((value) => ({
             kind: "attribute_value" as const, attribute_id: attrId, value,
           }));
-          colLabels = attrValues.map((v) => `${attrNames.get(attrId) || "Attribute"}: ${v}`);
+          colLabels = attrValues.map((v) => t("compare.attributeValueLabel", {
+            attribute: attrNames.get(attrId) || t("compare.attribute"),
+            value: v,
+          }));
         } else {
-          if (colSources.length === 0) throw new Error("Choose at least one column source.");
+          if (colSources.length === 0) throw new Error(t("compare.error.chooseColumnSources"));
           columns = colSources.map((id) => ({ kind: "items" as const, ids: [id] }));
           colLabels = colSources.map((id) =>
             sources.find((s) => s.item_id === id)?.name || id.slice(0, 8));
@@ -437,8 +452,8 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
             || effectivePrivacyRef.current !== privacyAtStart) return;
         setResult({
           title: savedName
-            ? `${savedName} (${res.count})`
-            : `Matrix (${res.count})`,
+            ? t("compare.result.savedTitle", { name: savedName, count: res.count })
+            : t("compare.result.matrixTitle", { count: res.count }),
           rowLabels,
           colLabels,
           cells: res.cells,
@@ -452,14 +467,14 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
         }
         await onChanged();
       },
-      "Comparison run complete.",
+      t("compare.notice.runComplete"),
     );
 
   const loadSavedMatrix = (row: SavedMatrixRow) =>
     run(
       async () => {
         if (localQuarantined) {
-          throw new Error("Reload comparison data before reopening a saved analysis.");
+          throw new Error(t("compare.error.reloadBeforeReopen"));
         }
         const seq = ++querySeqRef.current;
         const privacyAtStart = effectivePrivacyRef.current;
@@ -485,9 +500,11 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
           setMetric(restoredCount as "references" | "sources" | "characters");
         }
         setResult({
-          title: `${rerun.name} (${restoredCount})${rerun.stale ? " (stale)" : ""}`,
-          rowLabels: buildOperandLabels(cfg.rows, codes, sources, cases, attrNames),
-          colLabels: buildOperandLabels(cfg.columns, codes, sources, cases, attrNames),
+          title: rerun.stale
+            ? t("compare.result.savedTitleStale", { name: rerun.name, count: restoredCount })
+            : t("compare.result.savedTitle", { name: rerun.name, count: restoredCount }),
+          rowLabels: buildOperandLabels(cfg.rows, codes, sources, cases, attrNames, t),
+          colLabels: buildOperandLabels(cfg.columns, codes, sources, cases, attrNames, t),
           cells: rerun.recomputed.cells,
           count: rerun.recomputed.count,
           matrixId: row.item_id,
@@ -495,7 +512,7 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
         });
         setTransposed(false);
       },
-      "Saved analysis loaded.",
+      t("compare.notice.savedLoaded"),
     );
 
   const openDrill = (rowIndex: number, colIndex: number) =>
@@ -567,11 +584,11 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
       <label className="field">
         <span>{label} ({selected.length})</span>
         <input value={codeFilter} onChange={(e) => setCodeFilter(e.target.value)}
-          placeholder="Filter codes" />
+          placeholder={t("compare.filterCodes")} />
       </label>
       <div className="check-list">
         {filteredCodes.length === 0 ? (
-          <p className="muted small">No codes available.</p>
+          <p className="muted small">{t("compare.noCodesAvailable")}</p>
         ) : filteredCodes.map((c) => (
           <label key={c.code_id} className="check-row">
             <input type="checkbox"
@@ -588,38 +605,38 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
     <div className="page">
       <div className="page-head">
         <div>
-          <h2>Compare &amp; matrices</h2>
+          <h2>{t("compare.heading")}</h2>
           <p className="muted">
-            Run code-by-attribute, code-by-code and code-by-source matrices, attribute crosstabs and saved analyses.
+            {t("compare.intro")}
           </p>
         </div>
       </div>
 
       {localQuarantined && (
         <div className="warning-box" role="status">
-          <strong>Comparison data was cleared after a data change. Refresh to continue.</strong>
+          <strong>{t("compare.quarantined")}</strong>
           <div>
             <button className="btn subtle compact" disabled={busy}
-              onClick={() => void loadLists()}>Retry</button>
+              onClick={() => void loadLists()}>{t("compare.retry")}</button>
           </div>
         </div>
       )}
       {loadError && (
         <div className="warning-box" role="alert">
-          <strong>Could not load comparison data: {loadError}</strong>
+          <strong>{t("compare.loadError", { error: loadError })}</strong>
           <div>
-            <button className="btn subtle compact" onClick={() => void loadLists()}>Retry</button>
+            <button className="btn subtle compact" onClick={() => void loadLists()}>{t("compare.retry")}</button>
           </div>
         </div>
       )}
 
       <div className="card compare-builder">
-        <div className="compare-modes" role="tablist" aria-label="Comparison type">
+        <div className="compare-modes" role="tablist" aria-label={t("compare.typeAria")}>
           {([
-            ["code_attr", "Codes × attributes"],
-            ["code_code", "Codes × codes"],
-            ["code_source", "Codes × sources"],
-            ["crosstab", "Attribute crosstab"],
+            ["code_attr", t("compare.mode.codeAttr")],
+            ["code_code", t("compare.mode.codeCode")],
+            ["code_source", t("compare.mode.codeSource")],
+            ["crosstab", t("compare.mode.crosstab")],
           ] as Array<[Mode, string]>).map(([value, label]) => (
             <button key={value} role="tab" aria-selected={mode === value}
               className={`btn ${mode === value ? "primary" : "subtle"} compact`}
@@ -633,17 +650,17 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
         {mode !== "crosstab" ? (
           <div className="compare-grid-controls">
             <div>
-              {codePicker(rowCodes, setRowCodes, "Row codes")}
+              {codePicker(rowCodes, setRowCodes, t("compare.rowCodes"))}
             </div>
             <div>
-              {mode === "code_code" && codePicker(colCodes, setColCodes, "Column codes")}
+              {mode === "code_code" && codePicker(colCodes, setColCodes, t("compare.columnCodes"))}
               {mode === "code_attr" && (
                 <div className="compare-picker">
                   <label className="field">
-                    <span>Classification</span>
+                    <span>{t("compare.classification")}</span>
                     <select value={attrClassId} disabled={busy}
                       onChange={(e) => { setAttrClassId(e.target.value); setAttrValues([]); }}>
-                      <option value="">Choose classification…</option>
+                      <option value="">{t("compare.chooseClassification")}</option>
                       {Array.from(new Map(attrDefs.map((a) => [a.classification_id, a.classification_name])).entries())
                         .map(([id, name]) => (
                           <option key={id} value={id}>{name}</option>
@@ -651,19 +668,19 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
                     </select>
                   </label>
                   <label className="field">
-                    <span>Attribute</span>
+                    <span>{t("compare.attribute")}</span>
                     <select value={attrId} disabled={busy}
                       onChange={(e) => { setAttrId(e.target.value); setAttrValues([]); }}>
-                      <option value="">Choose attribute…</option>
+                      <option value="">{t("compare.chooseAttribute")}</option>
                       {classAttrs.map((a) => (
                         <option key={a.id} value={a.id}>{a.name} ({a.data_type})</option>
                       ))}
                     </select>
                   </label>
                   <div className="field">
-                    <span>Column values ({attrValues.length})</span>
+                    <span>{t("compare.columnValues", { count: attrValues.length })}</span>
                     {observedValues.length === 0 ? (
-                      <p className="muted small">No observed values for this attribute.</p>
+                      <p className="muted small">{t("compare.noObservedValues")}</p>
                     ) : (
                       <div className="check-list">
                         {observedValues.map((v) => (
@@ -682,13 +699,13 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
               {mode === "code_source" && (
                 <div className="compare-picker">
                   <label className="field">
-                    <span>Column sources ({colSources.length})</span>
+                    <span>{t("compare.columnSources", { count: colSources.length })}</span>
                     <input value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}
-                      placeholder="Filter sources" />
+                      placeholder={t("compare.filterSources")} />
                   </label>
                   <div className="check-list">
                     {filteredSources.length === 0 ? (
-                      <p className="muted small">No sources available.</p>
+                      <p className="muted small">{t("compare.noSourcesAvailable")}</p>
                     ) : filteredSources.map((s) => (
                       <label key={s.item_id} className="check-row">
                         <input type="checkbox"
@@ -705,20 +722,20 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
         ) : (
           <div className="compare-grid-controls">
             <label className="field">
-              <span>Row attribute</span>
+              <span>{t("compare.rowAttribute")}</span>
               <select value={rowAttrId} disabled={busy}
                 onChange={(e) => setRowAttrId(e.target.value)}>
-                <option value="">Choose attribute…</option>
+                <option value="">{t("compare.chooseAttribute")}</option>
                 {attrDefs.map((a) => (
                   <option key={a.id} value={a.id}>{a.classification_name} · {a.name}</option>
                 ))}
               </select>
             </label>
             <label className="field">
-              <span>Column attribute</span>
+              <span>{t("compare.columnAttribute")}</span>
               <select value={colAttrId} disabled={busy}
                 onChange={(e) => setColAttrId(e.target.value)}>
-                <option value="">Choose attribute…</option>
+                <option value="">{t("compare.chooseAttribute")}</option>
                 {attrDefs.map((a) => (
                   <option key={a.id} value={a.id}>{a.classification_name} · {a.name}</option>
                 ))}
@@ -730,26 +747,26 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
         <div className="compare-actions">
           {mode !== "crosstab" && (
             <label className="field">
-              <span>Count</span>
+              <span>{t("compare.count")}</span>
               <select value={metric} disabled={busy}
                 onChange={(e) => setMetric(e.target.value as typeof metric)}>
-                <option value="references">References</option>
-                <option value="sources">Sources</option>
-                <option value="characters">Characters</option>
+                <option value="references">{t("compare.metric.references")}</option>
+                <option value="sources">{t("compare.metric.sources")}</option>
+                <option value="characters">{t("compare.metric.characters")}</option>
               </select>
             </label>
           )}
           {mode !== "crosstab" && (
             <label className="field">
-              <span>Save analysis name (optional)</span>
+              <span>{t("compare.saveName")}</span>
               <input value={saveName} disabled={busy}
                 onChange={(e) => setSaveName(e.target.value)}
-                placeholder="e.g. Codes by site" />
+                placeholder={t("compare.saveNamePlaceholder")} />
             </label>
           )}
           <button className="btn primary" disabled={busy}
             onClick={() => void runQuery()}>
-            Run comparison
+            {t("compare.run")}
           </button>
         </div>
       </div>
@@ -759,35 +776,35 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
           <div className="card-head">
             <div>
               <h3>{result.title}</h3>
-              {result.stale && <p className="muted small">Saved analysis data changed since it was stored.</p>}
+              {result.stale && <p className="muted small">{t("compare.staleNote")}</p>}
             </div>
             <div className="inline-actions">
               <label className="field compact-field">
-                <span>Percentages</span>
+                <span>{t("compare.percentages")}</span>
                 <select value={pctMode} onChange={(e) => setPctMode(e.target.value as PctMode)}>
-                  <option value="none">None</option>
-                  <option value="col">Column %</option>
-                  <option value="row">Row %</option>
+                  <option value="none">{t("compare.pct.none")}</option>
+                  <option value="col">{t("compare.pct.col")}</option>
+                  <option value="row">{t("compare.pct.row")}</option>
                 </select>
               </label>
               <button className="btn subtle compact" onClick={() => setTransposed((v) => !v)}>
-                {transposed ? "Restore orientation" : "Transpose"}
+                {transposed ? t("compare.restoreOrientation") : t("compare.transpose")}
               </button>
             </div>
           </div>
           {result.cells.length === 0 || result.rowLabels.length === 0 || result.colLabels.length === 0 ? (
-            <p className="muted">No cells to display.</p>
+            <p className="muted">{t("compare.noCells")}</p>
           ) : (
             <div className="compare-table-wrap">
               <table className="compare-table"
-                aria-label={`Comparison result: ${result.title}`}>
+                aria-label={t("compare.tableAria", { title: result.title })}>
                 <thead>
                   <tr>
-                    <th scope="col">Row</th>
+                    <th scope="col">{t("compare.col.row")}</th>
                     {displayCols.map((label, ci) => (
                       <th key={`${label}-${ci}`} scope="col">{label}</th>
                     ))}
-                    {!transposed && <th scope="col">Total</th>}
+                    {!transposed && <th scope="col">{t("compare.col.total")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -803,8 +820,11 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
                           <td key={ci} className={value > 0 ? "nonzero" : ""}>
                             {canDrill ? (
                               <button className="link-btn compare-cell-btn"
-                                title="Show contributing references"
-                                aria-label={`Show references for row ${transposed ? result.colLabels[ri] : result.rowLabels[ri]} and column ${transposed ? result.rowLabels[ci] : result.colLabels[ci]}`}
+                                title={t("compare.showReferencesTitle")}
+                                aria-label={t("compare.showReferencesAria", {
+                                  row: transposed ? result.colLabels[ri] : result.rowLabels[ri],
+                                  column: transposed ? result.rowLabels[ci] : result.colLabels[ci],
+                                })}
                                 onClick={() => void openDrill(r, c)}>
                                 {formatCell(value, r, c)}
                               </button>
@@ -817,7 +837,7 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
                   ))}
                   {!transposed && (
                     <tr className="total-row">
-                      <th scope="row">Total</th>
+                      <th scope="row">{t("compare.col.total")}</th>
                       {colTotals.map((n, ci) => (
                         <td key={ci} className="total-cell">{n}</td>
                       ))}
@@ -830,28 +850,28 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
           )}
           {result.matrixId && (
             <p className="muted small">
-              Saved analysis ID: {result.matrixId}. Click a non-zero cell to inspect contributing references.
+              {t("compare.savedIdNote", { id: result.matrixId })}
             </p>
           )}
           {!result.matrixId && mode !== "crosstab" && (
             <p className="muted small">
-              Enter a save name and run again to save this analysis and enable cell drill-down.
+              {t("compare.saveHint")}
             </p>
           )}
         </div>
       )}
 
       {drill && (
-        <div className="card compare-drill" role="region" aria-label="Cell references">
+        <div className="card compare-drill" role="region" aria-label={t("compare.cellRefsAria")}>
           <div className="card-head">
             <div>
-              <h3>Contributing references: {drillTitle}</h3>
-              <p className="muted small">{drill.contributing_references} reference(s)</p>
+              <h3>{t("compare.contributingReferences", { title: drillTitle })}</h3>
+              <p className="muted small">{t("compare.referencesCount", { count: drill.contributing_references })}</p>
             </div>
-            <button className="btn ghost compact" onClick={() => setDrill(null)}>Close</button>
+            <button className="btn ghost compact" onClick={() => setDrill(null)}>{t("compare.close")}</button>
           </div>
           {drill.references.length === 0 ? (
-            <p className="muted small">No contributing references.</p>
+            <p className="muted small">{t("compare.noContributingRefs")}</p>
           ) : (
             <ul className="compare-ref-list">
               {drill.references.map((ref) => (
@@ -872,12 +892,12 @@ export default function ComparePanel({ sources, codes, busy, privacyRevision, kn
       <div className="card compare-saved">
         <div className="card-head">
           <div>
-            <h3>Saved analyses <span className="count-pill">{saved.length}</span></h3>
-            <p className="muted small">Reopen a saved coding matrix, inspect staleness and drill into cells.</p>
+            <h3>{t("compare.savedAnalyses")} <span className="count-pill">{saved.length}</span></h3>
+            <p className="muted small">{t("compare.savedIntro")}</p>
           </div>
         </div>
         {saved.length === 0 ? (
-          <p className="muted small">No saved analyses yet. Run a matrix with a save name to create one.</p>
+          <p className="muted small">{t("compare.noSaved")}</p>
         ) : (
           <div className="saved-matrix-list">
             {saved.map((m) => (

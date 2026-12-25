@@ -5,6 +5,7 @@ import {
   saveBlobDownload,
   type QdpxLossReport,
 } from "./api";
+import { useI18n } from "./i18n";
 
 interface Props {
   busy: boolean;
@@ -21,6 +22,7 @@ export default function QdpxPanel({
   busy, privacyRevision, knownPrivacyRevision, privacyEpoch,
   refreshKey, run, onChanged, onPrivacyAdopted,
 }: Props) {
+  const { t } = useI18n();
   const [loss, setLoss] = useState<QdpxLossReport | null>(null);
   const [lossError, setLossError] = useState<string | null>(null);
   const [lossLoading, setLossLoading] = useState(false);
@@ -90,7 +92,7 @@ export default function QdpxPanel({
         // Fail closed when a response lacks a privacy revision.
         if (mountedRef.current && seq === lossSeqRef.current) {
           setLoss(null);
-          setLossError("Loss report response is missing a privacy revision; retry.");
+          setLossError(t("qdpx.error.lossPrivacyMissing"));
         }
         return;
       }
@@ -104,7 +106,7 @@ export default function QdpxPanel({
     } finally {
       if (mountedRef.current && seq === lossSeqRef.current) setLossLoading(false);
     }
-  }, [clearSensitiveLocal]);
+  }, [clearSensitiveLocal, t]);
 
   useEffect(() => {
     void loadLoss();
@@ -140,24 +142,26 @@ export default function QdpxPanel({
           const current = mountedRef.current && seq === mutationSeqRef.current
             && generation === effectivePrivacyRef.current;
           if (!current) {
-            throw new Error("Project privacy data changed; the export was cancelled.");
+            throw new Error(t("qdpx.error.exportCancelled"));
           }
           throw e;
         }
         if (!mountedRef.current || seq !== mutationSeqRef.current
             || generation !== effectivePrivacyRef.current) {
-          throw new Error("Project privacy data changed; the export was cancelled.");
+          throw new Error(t("qdpx.error.exportCancelled"));
         }
         saveBlobDownload(archive.blob, archive.filename);
-        setLocalNotice(`Exported ${archive.filename} (${archive.redaction}).`);
+        setLocalNotice(t("qdpx.notice.exported", {
+          filename: archive.filename, redaction: archive.redaction,
+        }));
       },
-      "QDPX export ready.",
+      t("qdpx.notice.exportOk"),
     );
 
   const importQdpx = () =>
     run(
       async () => {
-        if (!file) throw new Error("Choose a .qdpx file to import.");
+        if (!file) throw new Error(t("qdpx.error.chooseFile"));
         const seq = ++mutationSeqRef.current;
         const generation = effectivePrivacyRef.current;
         setImportError(null);
@@ -174,7 +178,7 @@ export default function QdpxPanel({
           const current = mountedRef.current && seq === mutationSeqRef.current
             && generation === effectivePrivacyRef.current;
           if (!current) {
-            throw new Error("Project privacy data changed; the import result was ignored.");
+            throw new Error(t("qdpx.error.importIgnored"));
           }
           setImportError(e instanceof Error ? e.message : String(e));
           throw e;
@@ -188,11 +192,11 @@ export default function QdpxPanel({
         }
         setImportResult(res);
         clearInputs();
-        setLocalNotice("QDPX import complete.");
+        setLocalNotice(t("qdpx.notice.importComplete"));
         await loadLoss();
         await onChanged();
       },
-      "QDPX imported.",
+      t("qdpx.notice.importOk"),
     );
 
   const resultText = importResult ? JSON.stringify(importResult, null, 2) : "";
@@ -201,10 +205,9 @@ export default function QdpxPanel({
     <div className="page qdpx-page">
       <div className="page-head">
         <div>
-          <h2>QDPX import &amp; export</h2>
+          <h2>{t("qdpx.title")}</h2>
           <p className="muted">
-            Exchange projects as REFI-QDA .qdpx archives with explicit redaction
-            and duplicate-handling options.
+            {t("qdpx.subtitle")}
           </p>
         </div>
       </div>
@@ -212,54 +215,50 @@ export default function QdpxPanel({
       {localNotice && (
         <div className="notice" role="status">
           <span>{localNotice}</span>
-          <button className="link-btn" onClick={() => setLocalNotice(null)}>Dismiss</button>
+          <button className="link-btn" onClick={() => setLocalNotice(null)}>{t("qdpx.dismiss")}</button>
         </div>
       )}
 
       <div className="qdpx-grid">
-        <section className="card" aria-label="Export QDPX">
+        <section className="card" aria-label={t("qdpx.exportAria")}>
           <div className="card-head">
             <div>
-              <h3>Export project</h3>
-              <p className="muted small">Download the project as a .qdpx archive.</p>
+              <h3>{t("qdpx.exportHeading")}</h3>
+              <p className="muted small">{t("qdpx.exportHint")}</p>
             </div>
           </div>
           <div className="modal-form">
             <label className="field">
-              <span>Redaction</span>
+              <span>{t("qdpx.redactionLabel")}</span>
               <select value={redaction} disabled={busy}
                 onChange={(e) => setRedaction(e.target.value as typeof redaction)}>
-                <option value="none">None (full project)</option>
-                <option value="masked">Masked (pseudonyms + PII patterns)</option>
-                <option value="consented">Consented sources only</option>
+                <option value="none">{t("qdpx.redaction.none")}</option>
+                <option value="masked">{t("qdpx.redaction.masked")}</option>
+                <option value="consented">{t("qdpx.redaction.consented")}</option>
               </select>
             </label>
             <p className="muted small">
-              Masked redaction pseudo-anonymises names and remaps coding offsets.
-              Consented redaction includes only sources with active quotation/sharing
-              consent (cases and variables omitted). Full unredacted exports include
-              binary media assets; masked and consented exports omit them.
+              {t("qdpx.redactionHelp")}
             </p>
             <div className="inline-actions">
               <button className="btn primary" disabled={busy}
-                onClick={() => void exportQdpx()}>Download .qdpx</button>
+                onClick={() => void exportQdpx()}>{t("qdpx.download")}</button>
             </div>
           </div>
         </section>
 
-        <section className="card" aria-label="Import QDPX">
+        <section className="card" aria-label={t("qdpx.importAria")}>
           <div className="card-head">
             <div>
-              <h3>Import archive</h3>
+              <h3>{t("qdpx.importHeading")}</h3>
               <p className="muted small">
-                Archives are validated before import. Importing into a non-empty
-                project requires merge mode.
+                {t("qdpx.importHint")}
               </p>
             </div>
           </div>
           <div className="modal-form">
             <label className="field">
-              <span>QDPX file</span>
+              <span>{t("qdpx.fileLabel")}</span>
               <input ref={fileInputRef} type="file" accept=".qdpx,application/zip"
                 disabled={busy}
                 onChange={(e) => {
@@ -272,15 +271,15 @@ export default function QdpxPanel({
             <label className="check-row">
               <input type="checkbox" checked={merge} disabled={busy}
                 onChange={(e) => setMerge(e.target.checked)} />
-              <span>Merge into this project (required when it has content)</span>
+              <span>{t("qdpx.mergeLabel")}</span>
             </label>
             <label className="field">
-              <span>Duplicate policy (merge mode)</span>
+              <span>{t("qdpx.policyLabel")}</span>
               <select value={policy} disabled={busy || !merge}
                 onChange={(e) => setPolicy(e.target.value as typeof policy)}>
-                <option value="skip">Skip duplicates (idempotent)</option>
-                <option value="rename">Rename duplicates</option>
-                <option value="fail">Fail on duplicates</option>
+                <option value="skip">{t("qdpx.policy.skip")}</option>
+                <option value="rename">{t("qdpx.policy.rename")}</option>
+                <option value="fail">{t("qdpx.policy.fail")}</option>
               </select>
             </label>
             {importError && (
@@ -288,46 +287,49 @@ export default function QdpxPanel({
             )}
             <div className="inline-actions">
               <button className="btn primary" disabled={busy || !file}
-                onClick={() => void importQdpx()}>Import archive</button>
+                onClick={() => void importQdpx()}>{t("qdpx.importAction")}</button>
             </div>
             <p className="muted small">
-              Importing adds sources, codes, codings, cases, classifications and
-              variables as one undoable command group.
+              {t("qdpx.importNote")}
             </p>
           </div>
         </section>
       </div>
 
       <div className="qdpx-grid">
-        <section className="card" aria-label="Export loss report">
+        <section className="card" aria-label={t("qdpx.lossAria")}>
           <div className="card-head">
             <div>
-              <h3>Export loss report</h3>
-              {loss && <p className="muted small">{loss.format} · generated {loss.generated_at}</p>}
+              <h3>{t("qdpx.lossHeading")}</h3>
+              {loss && (
+                <p className="muted small">
+                  {t("qdpx.lossMeta", { format: loss.format, generatedAt: loss.generated_at })}
+                </p>
+              )}
             </div>
           </div>
           {lossLoading && !loss ? (
-            <p className="muted small">Loading loss report…</p>
+            <p className="muted small">{t("qdpx.lossLoading")}</p>
           ) : lossError ? (
             <div className="warning-box" role="alert">
-              <strong>Could not load loss report: {lossError}</strong>
+              <strong>{t("qdpx.lossError", { error: lossError })}</strong>
               <div>
                 <button className="btn subtle compact" disabled={busy}
-                  onClick={() => void loadLoss()}>Retry</button>
+                  onClick={() => void loadLoss()}>{t("qdpx.retry")}</button>
               </div>
             </div>
           ) : !loss ? (
-            <p className="muted small">No loss report available.</p>
+            <p className="muted small">{t("qdpx.lossEmpty")}</p>
           ) : loss.items.length === 0 ? (
-            <p className="muted small">No known QDPX fidelity losses for this project.</p>
+            <p className="muted small">{t("qdpx.lossNone")}</p>
           ) : (
             <div className="explore-table-wrap">
-              <table className="compare-table" aria-label="QDPX export loss report">
+              <table className="compare-table" aria-label={t("qdpx.lossTableAria")}>
                 <thead>
                   <tr>
-                    <th scope="col">Entity</th>
-                    <th scope="col">Count</th>
-                    <th scope="col">Reason</th>
+                    <th scope="col">{t("qdpx.col.entity")}</th>
+                    <th scope="col">{t("qdpx.col.count")}</th>
+                    <th scope="col">{t("qdpx.col.reason")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -340,24 +342,24 @@ export default function QdpxPanel({
                   ))}
                 </tbody>
               </table>
-              <p className="muted small">Total omitted/extension-only items: {loss.total_count}</p>
+              <p className="muted small">{t("qdpx.lossTotal", { count: loss.total_count })}</p>
             </div>
           )}
         </section>
 
-        <section className="card" aria-label="Import result">
+        <section className="card" aria-label={t("qdpx.resultAria")}>
           <div className="card-head">
             <div>
-              <h3>Import result</h3>
-              <p className="muted small">Counts and loss information returned by the last import.</p>
+              <h3>{t("qdpx.resultHeading")}</h3>
+              <p className="muted small">{t("qdpx.resultHint")}</p>
             </div>
           </div>
           {importResult ? (
-            <pre className="report-preview" tabIndex={0} aria-label="QDPX import result">
+            <pre className="report-preview" tabIndex={0} aria-label={t("qdpx.resultPreviewAria")}>
               {resultText}
             </pre>
           ) : (
-            <p className="muted small">Import an archive to see its result summary.</p>
+            <p className="muted small">{t("qdpx.resultEmpty")}</p>
           )}
         </section>
       </div>

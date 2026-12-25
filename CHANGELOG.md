@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- Complete React workbench localization: translated the remaining specialist panels
+  (cases, codebook and dialogs, compare, explore, framework matrices, logbook,
+  reports, QDPX, AI, prompts/chat, search, memos, audit, export and edit dialogs)
+  plus remaining App shell strings and classic workspace dynamic notices/statuses.
+  Shared catalogs now contain 2,023 keys per locale with parity checks.
+
 ## [0.1.2] - 2026-12-25
 
 ### Added

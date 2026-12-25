@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { casefold } from "./casefold";
 import { ConfirmDialog } from "./components/Modal";
+import { useI18n } from "./i18n";
 
 interface Props {
   sources: SourceRow[];
@@ -22,10 +23,18 @@ interface Props {
 }
 
 const KINDS = ["note", "decision", "reflection", "method", "event"] as const;
-const KIND_LABEL: Record<string, string> = {
-  note: "Note", decision: "Decision", reflection: "Reflection",
-  method: "Method", event: "Event",
+const KIND_LABEL_KEY: Record<string, string> = {
+  note: "logbook.kind.note",
+  decision: "logbook.kind.decision",
+  reflection: "logbook.kind.reflection",
+  method: "logbook.kind.method",
+  event: "logbook.kind.event",
 };
+
+function kindLabel(kind: string, t: (key: string) => string): string {
+  const key = KIND_LABEL_KEY[kind];
+  return key ? t(key) : kind;
+}
 
 const foldTag = casefold;
 
@@ -45,6 +54,7 @@ export default function LogbookPanel({
   sources, codes, memos, busy, knownPrivacyRevision = 0, privacyEpoch = 0,
   onPrivacyAdopted, run, onChanged,
 }: Props) {
+  const { t } = useI18n();
   const [entries, setEntries] = useState<LogbookEntryRow[]>([]);
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string; message: string; confirmLabel?: string;
@@ -105,11 +115,20 @@ export default function LogbookPanel({
   const linkOptions = useMemo(() => {
     const memoId = (m: MemoRow) => m.id ?? m.item_id ?? "";
     return [
-      ...sources.map((s) => ({ id: s.item_id, label: `Source · ${s.name}` })),
-      ...codes.map((c) => ({ id: c.code_id, label: `Code · ${c.hierarchical_name || c.name}` })),
-      ...memos.map((m) => ({ id: memoId(m), label: `Memo · ${m.name}` })),
+      ...sources.map((s) => ({
+        id: s.item_id,
+        label: t("logbook.link.source", { name: s.name }),
+      })),
+      ...codes.map((c) => ({
+        id: c.code_id,
+        label: t("logbook.link.code", { name: c.hierarchical_name || c.name }),
+      })),
+      ...memos.map((m) => ({
+        id: memoId(m),
+        label: t("logbook.link.memo", { name: m.name }),
+      })),
     ].filter((o) => o.id);
-  }, [sources, codes, memos]);
+  }, [sources, codes, memos, t]);
   const linkLabels = useMemo(
     () => new Map(linkOptions.map((o) => [o.id, o.label])),
     [linkOptions],
@@ -119,10 +138,11 @@ export default function LogbookPanel({
     return [
       ...linkOptions,
       ...links.filter((id) => !known.has(id)).map((id) => ({
-        id, label: `Item ${id.slice(0, 8)} (unavailable)`,
+        id,
+        label: t("logbook.link.unavailable", { id: id.slice(0, 8) }),
       })),
     ];
-  }, [linkOptions, links]);
+  }, [linkOptions, links, t]);
 
   const loadLogbook = useCallback(async () => {
     const seq = ++requestSeq.current;
@@ -219,7 +239,7 @@ export default function LogbookPanel({
     if (!loaded || loadingList) return;
     if (!tagFilter) return;
     const lower = foldTag(tagFilter);
-    const match = tags.find((t) => foldTag(t.tag) === lower);
+    const match = tags.find((tag) => foldTag(tag.tag) === lower);
     if (!match) {
       invalidateAnd(() => setTagFilter(""));
     } else if (match.tag !== tagFilter) {
@@ -404,9 +424,9 @@ export default function LogbookPanel({
       void loadLogbook();
     }
     if (advanced) {
-      setNotice("Privacy state changed; unsaved logbook edits were cleared.");
+      setNotice(t("logbook.notice.privacyChanged"));
     }
-  }, [privacyRevision, knownPrivacyRevision, privacyEpoch, editingId, loadLogbook]);
+  }, [privacyRevision, knownPrivacyRevision, privacyEpoch, editingId, loadLogbook, t]);
 
   const startEdit = (entry: LogbookEntryRow) => {
     editorSessionRef.current += 1;
@@ -434,15 +454,15 @@ export default function LogbookPanel({
     const value = tagInput.trim();
     if (!value) return;
     if (value.length > 40) {
-      setLoadError("Tags must be at most 40 characters");
+      setLoadError(t("logbook.error.tagTooLong"));
       return;
     }
     if (entryTags.length >= 20) {
-      setLoadError("At most 20 tags are allowed");
+      setLoadError(t("logbook.error.tagLimit"));
       return;
     }
     markDraft();
-    if (!entryTags.some((t) => foldTag(t) === foldTag(value))) {
+    if (!entryTags.some((tag) => foldTag(tag) === foldTag(value))) {
       setEntryTags((prev) => [...prev, value]);
     }
     setTagInput("");
@@ -450,19 +470,19 @@ export default function LogbookPanel({
 
   const removeTag = (tag: string) => {
     markDraft();
-    setEntryTags((prev) => prev.filter((t) => t !== tag));
+    setEntryTags((prev) => prev.filter((existing) => existing !== tag));
   };
 
   const save = () => {
     if (!title.trim()) {
-      setLoadError("Title is required");
+      setLoadError(t("logbook.error.titleRequired"));
       return;
     }
     void run(async () => {
       const pendingTag = tagInput.trim();
       const tags = pendingTag
         && pendingTag.length <= 40
-        && !entryTags.some((t) => foldTag(t) === foldTag(pendingTag))
+        && !entryTags.some((tag) => foldTag(tag) === foldTag(pendingTag))
         ? [...entryTags, pendingTag]
         : entryTags;
       const payload: Record<string, unknown> = {
@@ -491,7 +511,7 @@ export default function LogbookPanel({
           payload.draft_started_at = editStartedAtRef.current;
         }
         writeResult = await apiV1.logbookUpdate(editingId, payload);
-        setNotice("Logbook entry updated");
+        setNotice(t("logbook.notice.updated"));
       } else {
         // If no baseline is known yet (draft began before the first response),
         // omit the generation: an unwithdrawn project (gen 0) accepts it while
@@ -503,7 +523,7 @@ export default function LogbookPanel({
           payload.draft_started_at = draftStartedAtRef.current;
         }
         writeResult = await apiV1.logbookCreate(payload);
-        setNotice("Logbook entry added");
+        setNotice(t("logbook.notice.added"));
       }
       const returnedGen = writeResult.privacy_revision;
       if (returnedGen !== undefined
@@ -528,7 +548,7 @@ export default function LogbookPanel({
         ...(livePendingTag
           && livePendingTag.length <= 40
           && !live.entryTags.some(
-            (t) => foldTag(t) === foldTag(livePendingTag))
+            (tag) => foldTag(tag) === foldTag(livePendingTag))
           ? [livePendingTag] : []),
       ];
       const unchangedSinceSubmit = (
@@ -550,7 +570,7 @@ export default function LogbookPanel({
         setEditingRevision(writeResult.entry.revision);
         setEditingPrivacyRevision(returnedGen ?? privacyRevisionRef.current);
         editStartedAtRef.current = utcStamp();
-        setNotice("Logbook entry saved; newer edits kept.");
+        setNotice(t("logbook.notice.savedNewer"));
       }
       await loadLogbook();
       await onChanged();
@@ -567,9 +587,9 @@ export default function LogbookPanel({
   const remove = (entry: LogbookEntryRow) => {
     const tokenAtOpen = privacyTokenRef.current;
     setConfirmDialog({
-      title: `Delete logbook entry “${entry.title}”?`,
-      message: `Delete logbook entry “${entry.title}”? This cannot be undone from the list.`,
-      confirmLabel: "Delete entry",
+      title: t("logbook.delete.title", { title: entry.title }),
+      message: t("logbook.delete.message", { title: entry.title }),
+      confirmLabel: t("logbook.delete.confirm"),
       danger: true,
       onConfirm: () => {
         setConfirmDialog(null);
@@ -577,7 +597,7 @@ export default function LogbookPanel({
         // The row must still exist in the current (post-refresh) timeline:
         // a pre-withdrawal entry must never be deleted by its old id/name.
         if (!entriesRef.current.some((row) => row.id === entry.id)) {
-          setNotice("That entry is no longer in the current timeline — reload the logbook.");
+          setNotice(t("logbook.notice.entryGone"));
           return;
         }
         void run(async () => {
@@ -594,7 +614,7 @@ export default function LogbookPanel({
           if (editingId === entry.id) resetForm();
           await loadLogbook();
           await onChanged();
-        }, "Logbook entry deleted");
+        }, t("logbook.notice.deleted"));
       },
     });
   };
@@ -606,7 +626,7 @@ export default function LogbookPanel({
         tag: tagFilter || undefined,
         kind: kindFilter || undefined,
       });
-      setNotice(`Downloaded ${name}`);
+      setNotice(t("logbook.notice.downloaded", { name }));
     });
   };
 
@@ -614,16 +634,16 @@ export default function LogbookPanel({
     <div className="page logbook-page">
       <div className="page-head">
         <div>
-          <h2>Research logbook</h2>
+          <h2>{t("logbook.heading")}</h2>
           <p className="muted">
-            A chronological diary of methodological decisions, reflections and project events, with tags and links to sources, codes and memos.
+            {t("logbook.subtitle")}
           </p>
         </div>
         <div className="row tight">
           {(["md", "html", "pdf", "json"] as const).map((fmt) => (
             <button key={fmt} className="btn ghost" disabled={busy}
               onClick={() => exportLog(fmt)}>
-              Export {fmt.toUpperCase()}
+              {t("logbook.export", { format: fmt.toUpperCase() })}
             </button>
           ))}
         </div>
@@ -636,54 +656,55 @@ export default function LogbookPanel({
         <section className="card logbook-form">
           <div className="section-head">
             <div>
-              <h3>{editingId ? "Edit entry" : "New entry"}</h3>
-              <p className="muted small">Entries are stored inside the local project database and searched offline.</p>
+              <h3>{editingId ? t("logbook.form.editTitle") : t("logbook.form.newTitle")}</h3>
+              <p className="muted small">{t("logbook.form.subtitle")}</p>
             </div>
             {editingId && (
-              <button className="btn ghost small" onClick={resetForm}>Cancel edit</button>
+              <button className="btn ghost small" onClick={resetForm}>{t("logbook.form.cancelEdit")}</button>
             )}
           </div>
           <label className="field">
-            <span>Title</span>
-            <input value={title} maxLength={200} placeholder="e.g. Revised thematic boundary"
+            <span>{t("logbook.form.titleLabel")}</span>
+            <input value={title} maxLength={200} placeholder={t("logbook.form.titlePlaceholder")}
               onChange={(e) => { markDraft(); setTitle(e.target.value); }} />
           </label>
           <div className="logbook-row">
             <label className="field">
-              <span>Kind</span>
+              <span>{t("logbook.form.kindLabel")}</span>
               <select value={kind}
                 onChange={(e) => { markDraft(); setKind(e.target.value); }}>
-                {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                {KINDS.map((k) => <option key={k} value={k}>{kindLabel(k, t)}</option>)}
               </select>
             </label>
             <label className="field">
-              <span>Occurred at (optional)</span>
-              <input value={occurredAt} placeholder="YYYY-MM-DD or UTC timestamp"
+              <span>{t("logbook.form.occurredLabel")}</span>
+              <input value={occurredAt} placeholder={t("logbook.form.occurredPlaceholder")}
                 onChange={(e) => { markDraft(); setOccurredAt(e.target.value); }} />
             </label>
           </div>
           <label className="field">
-            <span>Entry</span>
+            <span>{t("logbook.form.bodyLabel")}</span>
             <textarea rows={6} maxLength={20000} value={body}
-              placeholder="Record a decision, observation or reflection…"
+              placeholder={t("logbook.form.bodyPlaceholder")}
               onChange={(e) => { markDraft(); setBody(e.target.value); }} />
           </label>
           <div className="field">
-            <span>Tags</span>
+            <span>{t("logbook.form.tagsLabel")}</span>
             {entryTags.length > 0 && (
               <div className="row tight logbook-tag-edit">
-                {entryTags.map((t) => (
-                  <span key={t} className="purpose-chip logbook-tag">
-                    {t}
+                {entryTags.map((tag) => (
+                  <span key={tag} className="purpose-chip logbook-tag">
+                    {tag}
                     <button type="button" className="logbook-tag-remove"
-                      aria-label={`Remove tag ${t}`} onClick={() => removeTag(t)}>×</button>
+                      aria-label={t("logbook.form.removeTagAria", { tag })}
+                      onClick={() => removeTag(tag)}>×</button>
                   </span>
                 ))}
               </div>
             )}
             <div className="row tight">
-              <input aria-label="Add tag" value={tagInput} maxLength={40}
-                placeholder="Add a tag (commas are preserved)…"
+              <input aria-label={t("logbook.form.addTagAria")} value={tagInput} maxLength={40}
+                placeholder={t("logbook.form.tagPlaceholder")}
                 onChange={(e) => { markDraft(); setTagInput(e.target.value); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -691,11 +712,11 @@ export default function LogbookPanel({
                     addTag();
                   }
                 }} />
-              <button type="button" className="btn ghost small" onClick={addTag}>Add tag</button>
+              <button type="button" className="btn ghost small" onClick={addTag}>{t("logbook.form.addTag")}</button>
             </div>
           </div>
           <label className="field">
-            <span>Linked items</span>
+            <span>{t("logbook.form.linksLabel")}</span>
             <select multiple size={4} value={links}
               onChange={(e) => {
                 markDraft();
@@ -706,63 +727,65 @@ export default function LogbookPanel({
           </label>
           <div className="row tight">
             <button className="btn primary" disabled={busy} onClick={save}>
-              {editingId ? "Save changes" : "Add entry"}
+              {editingId ? t("logbook.form.saveChanges") : t("logbook.form.addEntry")}
             </button>
             {editingId && (
-              <button className="btn ghost" disabled={busy} onClick={resetForm}>Cancel</button>
+              <button className="btn ghost" disabled={busy} onClick={resetForm}>{t("logbook.form.cancel")}</button>
             )}
           </div>
         </section>
 
         <section className="logbook-feed">
           <div className="card logbook-filters">
-            <input aria-label="Search logbook" placeholder="Search title, body or tags…"
+            <input aria-label={t("logbook.searchAria")} placeholder={t("logbook.searchPlaceholder")}
               value={search}
               onChange={(e) => applySearch(e.target.value)} />
-            <select aria-label="Filter by kind" value={kindFilter}
+            <select aria-label={t("logbook.filterKindAria")} value={kindFilter}
               onChange={(e) => applyKind(e.target.value)}>
-              <option value="">All kinds</option>
-              {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+              <option value="">{t("logbook.allKinds")}</option>
+              {KINDS.map((k) => <option key={k} value={k}>{kindLabel(k, t)}</option>)}
             </select>
-            <select aria-label="Filter by tag" value={tagFilter}
+            <select aria-label={t("logbook.filterTagAria")} value={tagFilter}
               onChange={(e) => applyTag(e.target.value)}>
-              <option value="">All tags</option>
-              {tags.map((t) => (
-                <option key={t.tag} value={t.tag}>{t.tag} ({t.count})</option>
+              <option value="">{t("logbook.allTags")}</option>
+              {tags.map((tag) => (
+                <option key={tag.tag} value={tag.tag}>{tag.tag} ({tag.count})</option>
               ))}
             </select>
-            <span className="muted small">{total} entr{total === 1 ? "y" : "ies"}</span>
+            <span className="muted small">
+              {t(total === 1 ? "logbook.count.one" : "logbook.count.other", { count: total })}
+            </span>
           </div>
           {!loaded || loadingList ? (
-            <div className="card muted">Loading logbook…</div>
+            <div className="card muted">{t("logbook.loading")}</div>
           ) : entries.length === 0 ? (
             <div className="card privacy-empty muted">
-              <p>No logbook entries match this filter. Add the first decision or reflection on the left.</p>
+              <p>{t("logbook.empty")}</p>
             </div>
           ) : (
             <div className="logbook-timeline">
               {entries.map((entry) => (
                 <article key={entry.id} className="card logbook-entry">
                   <div className="logbook-entry-head">
-                    <span className={`logbook-kind kind-${entry.kind}`}>{KIND_LABEL[entry.kind] || entry.kind}</span>
+                    <span className={`logbook-kind kind-${entry.kind}`}>{kindLabel(entry.kind, t)}</span>
                     <strong>{entry.title}</strong>
                     <span className="muted small">{entry.occurred_at.replace("T", " ").replace("Z", "")}</span>
                     <span className="spacer" />
                     <button className="btn ghost small" disabled={busy}
-                      onClick={() => startEdit(entry)}>Edit</button>
+                      onClick={() => startEdit(entry)}>{t("logbook.action.edit")}</button>
                     <button className="btn ghost small ghastly" disabled={busy}
-                      onClick={() => remove(entry)}>Delete</button>
+                      onClick={() => remove(entry)}>{t("logbook.action.delete")}</button>
                   </div>
                   {entry.body && <div className="logbook-body">{entry.body}</div>}
                   {(entry.tags.length > 0 || entry.links.length > 0) && (
                     <div className="logbook-meta">
-                      {entry.tags.map((t) => (
-                        <button key={t} className="purpose-chip logbook-tag"
-                          onClick={() => applyTag(t)}>{t}</button>
+                      {entry.tags.map((tag) => (
+                        <button key={tag} className="purpose-chip logbook-tag"
+                          onClick={() => applyTag(tag)}>{tag}</button>
                       ))}
                       {entry.links.map((id) => (
                         <span key={id} className="source-chip">
-                          {linkLabels.get(id) || `Item ${id.slice(0, 8)}`}
+                          {linkLabels.get(id) || t("logbook.link.item", { id: id.slice(0, 8) })}
                         </span>
                       ))}
                     </div>
@@ -773,11 +796,13 @@ export default function LogbookPanel({
           )}
           {entries.length > 0 && (
             <div className="row tight logbook-more">
-              <span className="muted small">Showing {entries.length} of {total} entries</span>
+              <span className="muted small">
+                {t("logbook.showing", { shown: entries.length, total })}
+              </span>
               {hasMore && !loadingList && (
                 <button className="btn ghost small" disabled={loadingMore || busy}
                   onClick={() => void loadMore()}>
-                  {loadingMore ? "Loading…" : "Load older entries"}
+                  {loadingMore ? t("logbook.loadingMore") : t("logbook.loadMore")}
                 </button>
               )}
             </div>
