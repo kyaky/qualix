@@ -23,6 +23,20 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   `redaction` mode (`none`/`masked`/`consented`) so the UI discloses privacy
   omissions accurately before export.
 
+- Operational reliability and CI (Wave 11): the native dataset benchmark now
+  includes explicit dataset-anchor delete -> undo -> redo -> undo and a
+  withdrawal step that checks removed row payloads and journal scrubbing;
+  tests cover interrupted-import rollback, simulated disk-full media rollback
+  and backup/restore preservation of blobs and audit; CI adds Python 3.10 and
+  macOS validation, packaged-wheel static asset checks, frontend bundle
+  freshness and a Windows desktop sidecar/shell check; a manual three-run
+  performance workflow reports medians. Snapshot/journal memory was reduced
+  (no-op journal copy avoidance, compact journal JSON, streaming post-import
+  diff) and withdrawal no longer scans unrelated cases: 10k rows/100k refs
+  three-run untraced medians are 43.1 s import, 10.5 s undo, 7.9 s redo,
+  0.48 s dataset delete and 16.2 s withdrawal with 142.1 MB journal and
+  1006 MiB traced peak.
+
 ## [0.1.3] - 2026-12-25
 
 ### Added

@@ -16,8 +16,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.12"]
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+          - os: macos-latest
+            python: "3.12"
     steps:
       - uses: actions/checkout@v4
 
@@ -36,6 +43,10 @@ jobs:
           PYTHONPATH: src
         run: python -m pytest -q
 
+      - name: Verify wheel contains runtime static assets
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        run: python -m pytest tests/test_packaging_assets.py -q
+
   frontend:
     name: frontend build
     runs-on: ubuntu-latest
@@ -51,3 +62,33 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Verify committed frontend bundle is fresh
+        run: |
+          test -z "$(git status --porcelain -- src/qualix/web/static_next)"
+
+  desktop-check:
+    name: desktop sidecar and shell check (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Python dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pyinstaller
+      - name: Build frozen engine sidecar
+        working-directory: desktop
+        run: python scripts/build_sidecar.py
+      - name: Check Tauri shell compiles
+        working-directory: desktop/src-tauri
+        run: |
+          rustup default stable
+          cargo check

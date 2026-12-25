@@ -121,8 +121,11 @@ PYTHONPATH=src python scripts/bench_codebook.py \
 ```
 
 `bench_nvivo_datasets.py` exits non-zero unless import, self-check, audit chain,
-undo, redo and fingerprint comparisons all pass. It reports phase timings,
-JSON/journal/database sizes, SQLite variable limit and traced peak memory.
-Record the command, machine, commit and JSON output in the pull request or
-release verification notes. Keep thresholds fixture-driven: optimize when a
-measured run regresses or exceeds the provisional budget.
+import undo/redo, explicit dataset-anchor delete/undo/redo, withdrawal journal
+scrubbing and fingerprint comparisons all pass. It reports phase timings,
+JSON/journal/database sizes, SQLite variable limit and traced peak memory; pass
+`--no-trace` for an untraced timing run and use the manual **Performance
+benchmark** GitHub workflow for a three-run median report. Record the command,
+machine, commit and JSON output in the pull request or release verification
+notes. Keep thresholds fixture-driven: optimize when a measured run regresses or
+exceeds the provisional budget.

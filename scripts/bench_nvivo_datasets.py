@@ -156,8 +156,15 @@ def main() -> int:
     ap.add_argument("--codable", type=int, default=6)
     ap.add_argument("--refs", type=int, default=100000)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-trace", action="store_true",
+                    help="skip tracemalloc allocation tracing (for untraced timing)")
     args = ap.parse_args()
     t0 = time.perf_counter()
+
+    def progress(label: str) -> None:
+        if os.environ.get("QUALIX_BENCH_PROGRESS"):
+            print(f"[bench {time.perf_counter() - t0:.1f}s] {label}",
+                  file=sys.stderr, flush=True)
     payload = _build_payload(args.rows, args.columns, args.codable, args.refs)
     t_build = time.perf_counter() - t0
     compact = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -183,31 +190,41 @@ def main() -> int:
             pass
         try:
             baseline = fingerprint()
-            tracemalloc.start()
+            tracing = not args.no_trace
+            if tracing:
+                tracemalloc.start()
             t1 = time.perf_counter()
             report = import_legacy_export(proj, payload)
             t_import = time.perf_counter() - t1
-            current, peak = tracemalloc.get_traced_memory()
+            progress("import complete")
+            if tracing:
+                current, peak = tracemalloc.get_traced_memory()
+                tracemalloc.stop()
+            else:
+                peak = 0
             journal_bytes = int(proj.scalar(
                 "SELECT COALESCE(SUM(length(CAST(forward AS BLOB)) + "
                 "length(CAST(inverse AS BLOB))), 0) FROM command_journal") or 0)
             db_bytes = path.stat().st_size
             ok = proj.self_check()["ok"]
             imported = fingerprint()
-            from qualix.services import audit, items as items_svc
+            from qualix.services import audit, items as items_svc, privacy
             t_undo = time.perf_counter()
             undo = audit.undo_last(proj)
             undo_seconds = time.perf_counter() - t_undo
             after_undo = fingerprint()
+            progress("import undo complete")
             t_redo = time.perf_counter()
             redo = audit.redo_last(proj)
             redo_seconds = time.perf_counter() - t_redo
             after_redo = fingerprint()
+            progress("import redo complete")
             # Explicit dataset-anchor deletion (separate from import undo).
             t_del = time.perf_counter()
             items_svc.delete(proj, ANCHOR)
             delete_seconds = time.perf_counter() - t_del
             after_delete = fingerprint()
+            progress("dataset delete complete")
             t_del_undo = time.perf_counter()
             delete_undo = audit.undo_last(proj)
             delete_undo_seconds = time.perf_counter() - t_del_undo
@@ -218,6 +235,28 @@ def main() -> int:
             after_delete_redo = fingerprint()
             final_undo = audit.undo_last(proj)
             after_final_undo = fingerprint()
+            progress("delete undo/redo/undo complete")
+            # Withdraw one restored response: its row/payload and journal
+            # content must disappear while the rest of the dataset survives.
+            resp0 = proj.scalar(
+                "SELECT source_id FROM dataset_rows WHERE dataset_id = ? "
+                "AND row_index = 0", (ANCHOR,))
+            withdrawn_payload = proj.scalar(
+                "SELECT values_json FROM dataset_row_payloads WHERE dataset_id = ? "
+                "AND row_index = 0", (ANCHOR,)) or ""
+            t_withdraw = time.perf_counter()
+            privacy.withdraw_sources(
+                proj, [resp0] if resp0 else [], reason="benchmark")
+            withdraw_seconds = time.perf_counter() - t_withdraw
+            after_withdraw = fingerprint()
+            progress("withdrawal complete")
+            journal_scrubbed = True
+            if withdrawn_payload:
+                hits = proj.scalar(
+                    "SELECT COUNT(*) FROM command_journal "
+                    "WHERE instr(forward, ?) > 0 OR instr(inverse, ?) > 0",
+                    (withdrawn_payload, withdrawn_payload)) or 0
+                journal_scrubbed = int(hits) == 0
             audit_ok = bool(audit.verify_chain(proj)["ok"])
             check_after = proj.self_check()["ok"]
         finally:
@@ -233,11 +272,13 @@ def main() -> int:
         "delete_seconds": round(delete_seconds, 3),
         "delete_undo_seconds": round(delete_undo_seconds, 3),
         "delete_redo_seconds": round(delete_redo_seconds, 3),
+        "withdraw_seconds": round(withdraw_seconds, 3),
         "sqlite_variable_limit": sqlite_limit,
         "payload_json_bytes": json_bytes,
         "journal_bytes": journal_bytes,
         "db_bytes": db_bytes,
         "traced_peak_bytes": peak,
+        "tracemalloc_enabled": tracing,
         "counts": {
             "dataset_rows": report.get("dataset_rows"),
             "dataset_cell_regions": report.get("dataset_cell_regions"),
@@ -261,6 +302,12 @@ def main() -> int:
         "delete_redo_matches_deleted": after_delete_redo == after_delete,
         "final_restore_matches_import": bool(final_undo and final_undo.get("undone"))
             and after_final_undo == imported,
+        "withdraw_ok": bool(
+            resp0
+            and after_withdraw.get("dataset_rows") == args.rows - 1
+            and after_withdraw.get("dataset_row_payloads") == args.rows - 1
+            and journal_scrubbed),
+        "withdraw_journal_scrubbed": journal_scrubbed,
         "counts_match": imported.get("dataset_rows") == args.rows
             and imported.get("regions") == args.rows * args.codable
             and imported.get("coding_references") == args.refs
@@ -274,6 +321,7 @@ def main() -> int:
             and out["delete_undo_matches_import"]
             and out["delete_redo_matches_deleted"]
             and out["final_restore_matches_import"]
+            and out["withdraw_ok"]
             and out["counts_match"]):
         return 1
     return 0

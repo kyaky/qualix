@@ -255,3 +255,34 @@ def test_run_nvpx_bridge_requires_explicit_credentials(tmp_path, monkeypatch):
         sa.run_nvpx_bridge(
             f, runtime=sa.SqlAnywhereRuntime(engine, None),
             popen=lambda *a, **k: FakeProc())
+
+
+@pytest.mark.skipif(
+    not os.environ.get("QUALIX_NVPX_SAMPLE")
+    or os.environ.get("QUALIX_ENABLE_NVPX") != "1"
+    or not os.environ.get("QUALIX_SQLANY_CONNECT"),
+    reason="set QUALIX_NVPX_SAMPLE, QUALIX_ENABLE_NVPX=1 and "
+           "QUALIX_SQLANY_CONNECT on a macOS host with SQL Anywhere 16",
+)
+def test_real_mac_nvpx_sample_gate_d(tmp_path):
+    """Gate D normalized fixture harness (requires authorized macOS sample)."""
+    import hashlib
+
+    from qualix.db import Project
+    from qualix.importers.nvpx_macos import import_nvpx_project
+
+    sample = Path(os.environ["QUALIX_NVPX_SAMPLE"])
+    before = hashlib.sha256(sample.read_bytes()).hexdigest()
+    dst = Project.create(tmp_path / "mac-sample.qlx", "Mac sample")
+    try:
+        report = import_nvpx_project(dst, sample, timeout=600)
+        assert report["format"] == "nvpx-project"
+        assert report["source_sha256"] == before
+        assert report["items"] > 0
+        assert dst.info()["title"]
+        assert dst.self_check()["ok"] is True
+        from qualix.services import audit
+        assert audit.verify_chain(dst)["ok"] is True
+        assert hashlib.sha256(sample.read_bytes()).hexdigest() == before
+    finally:
+        dst.close()

@@ -1,0 +1,68 @@
+name: Performance benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: Dataset rows
+        default: "10000"
+      refs:
+        description: Coding references
+        default: "100000"
+      columns:
+        description: Dataset columns
+        default: "25"
+      codable:
+        description: Codable columns
+        default: "6"
+
+jobs:
+  dataset-scale:
+    name: native dataset scale (3-run median)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Run benchmark three times and report medians
+        env:
+          ROWS: ${{ inputs.rows }}
+          REFS: ${{ inputs.refs }}
+          COLUMNS: ${{ inputs.columns }}
+          CODABLE: ${{ inputs.codable }}
+        run: |
+          mkdir -p perf-results
+          for run in 1 2 3; do
+            PYTHONPATH=src python scripts/bench_nvivo_datasets.py \
+              --rows "$ROWS" --columns "$COLUMNS" --codable "$CODABLE" \
+              --refs "$REFS" --json > "perf-results/run-${run}.json"
+          done
+          python - <<'PY'
+          import json, statistics
+          from pathlib import Path
+          runs = [json.loads(Path(f"perf-results/run-{i}.json").read_text())
+                  for i in (1, 2, 3)]
+          keys = ["import_seconds", "undo_seconds", "redo_seconds",
+                  "delete_seconds", "delete_undo_seconds", "delete_redo_seconds",
+                  "journal_bytes", "db_bytes", "traced_peak_bytes"]
+          out = {"rows": runs[0]["params"]["rows"],
+                 "runs": runs,
+                 "medians": {k: statistics.median(r[k] for r in runs)
+                             for k in keys}}
+          Path("perf-results/median.json").write_text(
+              json.dumps(out, indent=2))
+          print(json.dumps(out["medians"], indent=2))
+          assert all(r["self_check_ok"] and r["audit_chain_ok"]
+                     and r["undo_ok"] and r["redo_ok"] and r["delete_ok"]
+                     for r in runs)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dataset-scale-median
+          path: perf-results/

@@ -155,20 +155,17 @@ def _snapshot_legacy_tables(project: Project) -> dict[str, dict[tuple, dict]]:
 
 
 def _legacy_journal_ops(
+    project: Project,
     before: dict[str, dict[tuple, dict]],
-    after: dict[str, dict[tuple, dict]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Build reversible row-diff ops for one legacy import command."""
+    """Build reversible row-diff ops for one legacy import command.
+
+    The post-import state is streamed table by table instead of materializing
+    a second full snapshot mapping; this substantially lowers peak memory for
+    large imports while producing the same dependency-ordered operations.
+    """
     keys_by_table = dict(_SNAPSHOT_KEYS)
     order = [table for table, _ in _SNAPSHOT_KEYS]
-    diffs: dict[str, tuple[list[dict], list[dict], list[tuple[dict, dict]]]] = {}
-    for table in order:
-        b = before[table]
-        a = after[table]
-        added = [a[k] for k in a if k not in b]
-        removed = [b[k] for k in b if k not in a]
-        modified = [(b[k], a[k]) for k in b if k in a and a[k] != b[k]]
-        diffs[table] = (added, removed, modified)
 
     def delete_ops(table: str, rows: list[dict]) -> list[dict[str, Any]]:
         if not rows:
@@ -211,26 +208,53 @@ def _legacy_journal_ops(
             for row in rows
         ]
 
-    def build(delete_added: bool, mod_index: int) -> list[dict[str, Any]]:
-        ops: list[dict[str, Any]] = []
-        # Remove rows in reverse dependency order.
-        for table in reversed(order):
-            rows = diffs[table][0] if delete_added else diffs[table][1]
-            ops.extend(delete_ops(table, rows))
-        # Recreate rows in dependency order.
-        for table in order:
-            rows = diffs[table][1] if delete_added else diffs[table][0]
-            ops.extend(insert_ops(table, rows))
-        # Restore modified rows to the requested side.
-        for table in order:
-            rows = [pair[mod_index] for pair in diffs[table][2]]
-            ops.extend(restore_ops(table, rows))
-        return ops
-
-    forward = build(delete_added=False, mod_index=1)
-    inverse = build(delete_added=True, mod_index=0)
+    delete_removed: dict[str, list[dict[str, Any]]] = {}
+    delete_added: dict[str, list[dict[str, Any]]] = {}
+    insert_added: dict[str, list[dict[str, Any]]] = {}
+    insert_removed: dict[str, list[dict[str, Any]]] = {}
+    restore_after: dict[str, list[dict[str, Any]]] = {}
+    restore_before: dict[str, list[dict[str, Any]]] = {}
+    for table, keys in _SNAPSHOT_KEYS:
+        before_table = before.pop(table, {})
+        rows = [dict(r) for r in project.query(f"SELECT * FROM {table}")]
+        if table == "items":
+            rows.sort(key=lambda r: str(r.get("hierarchical_name") or "").count("\\"))
+        added: list[dict] = []
+        mod_before: list[dict] = []
+        mod_after: list[dict] = []
+        seen: set[tuple] = set()
+        for row in rows:
+            key = tuple(row[k] for k in keys)
+            seen.add(key)
+            old = before_table.get(key)
+            if old is None:
+                added.append(row)
+            elif old != row:
+                mod_before.append(old)
+                mod_after.append(row)
+        removed = [row for key, row in before_table.items() if key not in seen]
+        delete_removed[table] = delete_ops(table, removed)
+        delete_added[table] = delete_ops(table, added)
+        insert_added[table] = insert_ops(table, added)
+        insert_removed[table] = insert_ops(table, removed)
+        restore_after[table] = restore_ops(table, mod_after)
+        restore_before[table] = restore_ops(table, mod_before)
+        del rows, added, removed, mod_before, mod_after, before_table, seen
+    forward: list[dict[str, Any]] = []
+    for table in reversed(order):
+        forward.extend(delete_removed[table])
+    for table in order:
+        forward.extend(insert_added[table])
+    for table in order:
+        forward.extend(restore_after[table])
+    inverse: list[dict[str, Any]] = []
+    for table in reversed(order):
+        inverse.extend(delete_added[table])
+    for table in order:
+        inverse.extend(insert_removed[table])
+    for table in order:
+        inverse.extend(restore_before[table])
     return forward, inverse
-
 
 def import_legacy_export(project: Project, payload: dict[str, Any], *,
                          media_dir: Path | None = None) -> dict[str, Any]:
@@ -244,8 +268,8 @@ def import_legacy_export(project: Project, payload: dict[str, Any], *,
     with project.transaction():
         before = _snapshot_legacy_tables(project)
         report = _import_legacy_export_impl(project, payload, media_dir=media_dir)
-        after = _snapshot_legacy_tables(project)
-        forward_ops, inverse_ops = _legacy_journal_ops(before, after)
+        forward_ops, inverse_ops = _legacy_journal_ops(project, before)
+        del before
         from ..services import audit as audit_svc
 
         audit_svc.record_command(

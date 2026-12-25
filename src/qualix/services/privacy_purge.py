@@ -2041,18 +2041,21 @@ def _scrub_json_value(value: Any, purge_ids: set[str],
         return new, new != value
     if isinstance(value, list):
         changed = False
-        out_list = []
-        for item in value:
+        out_list: list[Any] | None = None
+        for index, item in enumerate(value):
             new_item, item_changed = _scrub_json_value(
                 item, purge_ids, literals, key=key,
                 protect_keys=protect_keys, config_mode=config_mode,
                 scrub_keys=scrub_keys)
-            out_list.append(new_item)
-            changed = changed or item_changed
-        return out_list, changed
+            if item_changed:
+                if out_list is None:
+                    out_list = list(value)
+                out_list[index] = new_item
+                changed = True
+        return (out_list if out_list is not None else value), changed
     if isinstance(value, dict):
         changed = False
-        out_dict: dict[str, Any] = {}
+        out_dict: dict[str, Any] | None = None
         for k, v in value.items():
             new_key = k
             if (scrub_keys and k not in protect_keys
@@ -2066,21 +2069,40 @@ def _scrub_json_value(value: Any, purge_ids: set[str],
                         v, purge_ids, literals, key=k,
                         protect_keys=protect_keys, config_mode=config_mode,
                         scrub_keys=False)
-                    out_dict[new_key] = new_v
-                    changed = changed or v_changed
-                else:
+                    if v_changed or new_key != k:
+                        if out_dict is None:
+                            out_dict = dict(value)
+                        if new_key != k:
+                            out_dict.pop(k, None)
+                        out_dict[new_key] = new_v
+                        changed = True
+                elif new_key != k:
+                    if out_dict is None:
+                        out_dict = dict(value)
+                    out_dict.pop(k, None)
                     out_dict[new_key] = v
+                    changed = True
                 continue
             if (not scrub_keys) and k in _STRUCTURAL_KEYS:
-                out_dict[new_key] = v
+                if new_key != k:
+                    if out_dict is None:
+                        out_dict = dict(value)
+                    out_dict.pop(k, None)
+                    out_dict[new_key] = v
+                    changed = True
                 continue
             new_v, v_changed = _scrub_json_value(
                 v, purge_ids, literals, key=k,
                 protect_keys=protect_keys, config_mode=config_mode,
                 scrub_keys=scrub_keys)
-            out_dict[new_key] = new_v
-            changed = changed or v_changed
-        return out_dict, changed
+            if v_changed or new_key != k:
+                if out_dict is None:
+                    out_dict = dict(value)
+                if new_key != k:
+                    out_dict.pop(k, None)
+                out_dict[new_key] = new_v
+                changed = True
+        return (out_dict if out_dict is not None else value), changed
     return value, False
 
 
@@ -2128,7 +2150,8 @@ def _scrub_journal_spec(text: Any, purge_ids: set[str],
         parsed, purge_ids, literals, protect_keys=_JOURNAL_PROTECT_KEYS)
     if not changed:
         return raw, False
-    return json.dumps(new, ensure_ascii=False, sort_keys=True), True
+    return json.dumps(new, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":")), True
 
 
 def _matches_literals(text: Any, literals: list[str]) -> bool:
@@ -3506,6 +3529,7 @@ def _purge_locked(
     cases_to_scrub: set[str] = set()
     candidate_cases = (set(explicit_by_case) | set(case_ref_by_case)
                        | set(marker_by_case) | set(dataset_ref_by_case))
+    related_cases: set[str] = set()
     if purged_binding_set:
         _anc, related_cases = _ancestors_and_related_cases(
             project, sorted(purged_binding_set))
@@ -3513,6 +3537,15 @@ def _purge_locked(
     for cid in sorted(candidate_cases):
         if cid in consent_case_ids:
             continue
+        # Cases unrelated to the withdrawn closure cannot become all-bound or
+        # need scrubbing; skip expensive legacy-attachment discovery for them.
+        if cid not in related_cases:
+            known = (explicit_by_case.get(cid, set())
+                     | case_ref_by_case.get(cid, set())
+                     | marker_by_case.get(cid, set())
+                     | dataset_ref_by_case.get(cid, set()))
+            if not (known & purged_binding_set):
+                continue
         crow = project.query_one(
             "SELECT id, type FROM items WHERE id = ?", (cid,))
         if crow is None or crow["type"] != "case":

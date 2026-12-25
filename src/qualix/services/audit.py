@@ -73,12 +73,32 @@ def chain_hash(prev_hash: str, seq: int, occurred_at: str,
 # -- JSON helpers for row snapshots ---------------------------------------
 
 def jsonable(value: Any) -> Any:
-    """Convert SQLite row values into JSON-safe values (bytes -> base64 marker)."""
+    """Convert SQLite row values into JSON-safe values (bytes -> base64 marker).
+
+    Containers whose children are already JSON-safe are returned unchanged to
+    avoid copying large journal snapshots during import.
+    """
     if isinstance(value, (bytes, bytearray, memoryview)):
         return {"__bytes_b64__": base64.b64encode(bytes(value)).decode("ascii")}
     if isinstance(value, dict):
-        return {k: jsonable(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
+        changed = False
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            nv = jsonable(v)
+            if nv is not v:
+                changed = True
+            out[k] = nv
+        return out if changed else value
+    if isinstance(value, list):
+        changed = False
+        out_list: list[Any] = []
+        for v in value:
+            nv = jsonable(v)
+            if nv is not v:
+                changed = True
+            out_list.append(nv)
+        return out_list if changed else value
+    if isinstance(value, tuple):
         return [jsonable(v) for v in value]
     return value
 
@@ -109,24 +129,40 @@ def strip_blob_columns(table: str, row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _sanitize_blob_spec(node: Any) -> Any:
+    """Strip raw blobs from journal specs, sharing unchanged subtrees."""
     if isinstance(node, dict):
+        out = node
         table = node.get("table")
-        out = {k: _sanitize_blob_spec(v) if k in ("ops",) else v
-               for k, v in node.items()}
         if isinstance(table, str) and table in _BLOB_COLUMNS:
-            if isinstance(out.get("rows"), list):
-                out["rows"] = [strip_blob_columns(table, row)
-                               if isinstance(row, dict) else row
-                               for row in out["rows"]]
-            if isinstance(out.get("values"), dict):
-                out["values"] = strip_blob_columns(table, out["values"])
-        if isinstance(out.get("forward"), dict):
-            out["forward"] = _sanitize_blob_spec(out["forward"])
-        if isinstance(out.get("inverse"), dict):
-            out["inverse"] = _sanitize_blob_spec(out["inverse"])
+            if isinstance(node.get("rows"), list):
+                rows = [strip_blob_columns(table, row)
+                        if isinstance(row, dict) else row
+                        for row in node["rows"]]
+                if out is node:
+                    out = dict(node)
+                out["rows"] = rows
+            if isinstance(node.get("values"), dict):
+                vals = strip_blob_columns(table, node["values"])
+                if out is node:
+                    out = dict(node)
+                out["values"] = vals
+        for key in ("ops", "forward", "inverse"):
+            if key in node:
+                sanitized = _sanitize_blob_spec(node[key])
+                if sanitized is not node[key]:
+                    if out is node:
+                        out = dict(node)
+                    out[key] = sanitized
         return out
     if isinstance(node, list):
-        return [_sanitize_blob_spec(v) for v in node]
+        out_list = node
+        for index, value in enumerate(node):
+            sanitized = _sanitize_blob_spec(value)
+            if sanitized is not value:
+                if out_list is node:
+                    out_list = list(node)
+                out_list[index] = sanitized
+        return out_list
     return node
 
 
@@ -183,8 +219,10 @@ def _insert_journal(project: Project, command_type: str, event: dict[str, Any],
            VALUES (?,?,?,?,?,?,?,?, 'applied', NULL, ?)""",
         (
             cid, cseq, event["id"], now, command_type, target_id,
-            json.dumps(jsonable(forward), ensure_ascii=False, sort_keys=True),
-            json.dumps(jsonable(inverse), ensure_ascii=False, sort_keys=True),
+            json.dumps(jsonable(forward), ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":")),
+            json.dumps(jsonable(inverse), ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":")),
             now,
         ),
     )

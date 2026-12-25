@@ -1,0 +1,46 @@
+name: macOS desktop package (unsigned)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: macOS sidecar and Tauri app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Python dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" pyinstaller
+      - name: Build frozen engine sidecar
+        working-directory: desktop
+        run: python scripts/build_sidecar.py
+      - name: Install Tauri CLI
+        working-directory: desktop
+        run: npm ci
+      - name: Build unsigned macOS app and dmg
+        working-directory: desktop
+        env:
+          CI: "true"
+        run: |
+          rustup default stable
+          npm run build:app
+      - name: List bundles
+        run: find desktop/src-tauri/target/release/bundle -maxdepth 3 -type f | sort
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualix-macos-unsigned
+          path: |
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            desktop/src-tauri/target/release/bundle/macos/*.app
+          if-no-files-found: error

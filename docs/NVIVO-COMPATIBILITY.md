@@ -227,8 +227,11 @@ Official downloadable sample:
   sets instead of unbounded `IN (...)` parameters. A deterministic 10,000-row
   x 25-column synthetic dataset (60,000 cell regions, 100,000 references)
   completes import, deletion, undo and redo with exact counts, valid audit
-  chain and self-check: 60.8 s import with allocation tracing, 17.2 s undo,
-  31.9 s redo, 149.6 MB journal, 311.9 MB database, 1.12 GB traced peak.
+  chain and self-check. After snapshot/journal memory optimizations, three
+  untraced runs median 43.1 s import, 10.5 s undo, 7.9 s redo, 0.48 s dataset
+  delete and 16.2 s withdrawal with 142.1 MB journal and 304.4 MB database;
+  an allocation-traced run peaked at 1006 MiB (within the 1 GiB target) with
+  72.0 s traced import time.
 - History: the parity matrix discrepancy is explained by one coding created on
   2010-07-22 after the saved matrix was generated on 2010-06-28; the historical
   reconstruction matches 32/32 cells (asserted in `tests/test_parity.py`) while

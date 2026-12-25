@@ -26,6 +26,13 @@ def test_benchmark_import_delete_undo_redo_flags(tmp_path):
     assert data["undo_ok"] is True and data["redo_ok"] is True
     assert data["undo_matches_baseline"] is True
     assert data["redo_matches_import"] is True
+    assert data["delete_ok"] is True
+    assert data["delete_undo_ok"] is True and data["delete_redo_ok"] is True
+    assert data["delete_undo_matches_import"] is True
+    assert data["delete_redo_matches_deleted"] is True
+    assert data["final_restore_matches_import"] is True
+    assert data["withdraw_ok"] is True
+    assert data["withdraw_journal_scrubbed"] is True
     assert data["counts"]["dataset_rows"] == 400
     assert data["counts"]["dataset_cell_regions"] == 2400
     assert data["counts"]["dataset_cell_references"] == 4000

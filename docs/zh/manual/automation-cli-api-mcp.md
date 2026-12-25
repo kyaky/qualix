@@ -99,4 +99,4 @@ PYTHONPATH=src python scripts/bench_codebook.py \
   --codes 2000 --refs 100000 --json
 ```
 
-`bench_nvivo_datasets.py` 只有在导入、自检、审计链、撤销、重做和指纹比对全部通过时才返回 0；输出包含各阶段耗时、JSON/journal/数据库大小、SQLite 变量上限与 tracemalloc 峰值内存。请在 PR 或发布验证记录中附上命令、机器、commit 与 JSON 结果。阈值应以固定样本为准：仅在实测回退或超过临时预算时再优化。
+`bench_nvivo_datasets.py` 只有在导入、自检、审计链、导入撤销/重做、显式数据集锚点删除/撤销/重做、撤回 journal 清理和指纹比对全部通过时才返回 0；输出包含各阶段耗时、JSON/journal/数据库大小、SQLite 变量上限与 tracemalloc 峰值内存。可传入 `--no-trace` 获取未开启追踪的耗时，并使用手动触发的 **Performance benchmark** GitHub workflow 生成三次运行中位数报告。请在 PR 或发布验证记录中附上命令、机器、commit 与 JSON 结果。阈值应以固定样本为准：仅在实测回退或超过临时预算时再优化。
