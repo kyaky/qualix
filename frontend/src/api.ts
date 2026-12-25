@@ -768,6 +768,8 @@ export interface ReferenceRow {
   start_x: number;
   length_x: number;
   region_id?: string | null;
+  region_start_x?: number;
+  region_kind?: string;
   ref_type?: string;
   created_by?: string | null;
   is_ai?: boolean;

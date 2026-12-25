@@ -93,7 +93,9 @@ inspector (right).
    An existing same-named theme is reused; a category with that name raises
    an error. The new code records in-vivo provenance.
 7. **Reader** highlights use stored code colours; tooltips list covering
-   codes. Only region-less references within bounds are highlighted.
+   codes. Cell-region references on generated survey response sources are
+   projected onto their document offsets and highlighted alongside plain
+   text references.
 8. **References inspector**: each reference shows code, offsets and quote.
    Manual references can be **Uncode**, **Resize** (start/length in Unicode
    code points) or **Recode**. AI-linked references are read-only here; use

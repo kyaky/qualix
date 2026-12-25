@@ -132,6 +132,7 @@ _SNAPSHOT_KEYS: list[tuple[str, tuple[str, ...]]] = [
     ("datasets", ("source_id",)),
     ("dataset_columns", ("id",)),
     ("dataset_rows", ("dataset_id", "row_index")),
+    ("dataset_row_payloads", ("dataset_id", "row_index")),
     ("dataset_value_tracking", ("dataset_id",)),
     ("dataset_inferred_options", ("attribute_id", "label")),
     ("dataset_row_attributes", ("dataset_id", "row_index", "attribute_id",
@@ -267,7 +268,7 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         "dataset_duplicate_identifiers": 0,
         "dataset_direct_attribute_matches": 0,
         "dataset_cell_references": 0, "dataset_whole_column_references": 0,
-        "dataset_span_adjusted": 0,
+        "dataset_span_adjusted": 0, "dataset_row_payloads": 0,
         "attributes_typed": 0, "attributes_fallback_typed": 0,
         "dataset_diagnostics": [],
     }
@@ -739,8 +740,7 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                     created_at, modified_at, created_by, modified_by)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (_guid(ref.get("Id")), nid, cell["source_id"], cell["region_id"],
-                 "coding", int(ref.get("StartX") or 0),
-                 int(ref.get("LengthX") or 0), row_index, 0, col["ordinal"],
+                 "coding", sx, lx, row_index, 0, col["ordinal"],
                  ref.get("ClusterId"), ofx, ts_created, ts_modified, cb, mb),
             )
             report["coding_references"] += 1

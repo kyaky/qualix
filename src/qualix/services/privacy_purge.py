@@ -45,7 +45,8 @@ from . import items as items_svc
 # Journal snapshots touching these tables are always purged; framework tables
 # are only purged when their snapshot rows match withdrawn ids/literals.
 _GLOBAL_INVALIDATED_TABLES = {"reports", "query_results", "matrices", "models",
-                              "datasets", "dataset_columns", "dataset_rows"}
+                              "datasets", "dataset_columns", "dataset_rows",
+                              "dataset_row_payloads"}
 _REDACTED_DETAIL = '{"redacted":"consent_withdrawn"}'
 _BACKUP_NOTE = (
     "Secure deletion covers this project database after WAL checkpoint "
@@ -4359,6 +4360,9 @@ def _purge_locked(
                     "AND row_index = ?", (ds_id, row_idx))
                 project.execute(
                     "DELETE FROM dataset_row_attributes WHERE dataset_id = ? "
+                    "AND row_index = ?", (ds_id, row_idx))
+                project.execute(
+                    "DELETE FROM dataset_row_payloads WHERE dataset_id = ? "
                     "AND row_index = ?", (ds_id, row_idx))
             except sqlite3.DatabaseError:
                 pass

@@ -57,7 +57,8 @@ _V5_TABLES_ADDED = {"case_source_links", "attribute_options", "consent_cases",
                     "source_blobs", "datasets", "dataset_columns",
                     "dataset_rows", "dataset_row_history",
                     "dataset_column_history", "dataset_inferred_options",
-                    "dataset_row_attributes", "dataset_value_tracking"}
+                    "dataset_row_attributes", "dataset_value_tracking",
+                    "dataset_row_payloads"}
 _V5_TABLES = (_V4_TABLES - {"framework_cells"}) | _V5_TABLES_ADDED
 _REQUIRED_FKS: dict[str, dict[str, tuple[str, str, str]]] = {
     "source_consents": {
@@ -226,6 +227,10 @@ _V5_FKS: dict[str, dict[str, tuple[str, str, str]]] = {
         "case_id": ("items", "id", "SET NULL"),
         "source_id": ("items", "id", "SET NULL"),
     },
+    "dataset_row_payloads": {
+        "dataset_id": ("dataset_rows", "dataset_id", "CASCADE"),
+        "row_index": ("dataset_rows", "row_index", "CASCADE"),
+    },
     "dataset_inferred_options": {
         "attribute_id": ("attributes", "id", "CASCADE"),
     },
@@ -261,6 +266,8 @@ _REQUIRED_COLUMNS: dict[str, set[str]] = {
                         "source_id"},
     "dataset_rows": {"dataset_id", "row_index", "identifier", "case_id",
                      "source_id"},
+    "dataset_row_payloads": {"dataset_id", "row_index", "native_row_id",
+                             "values_json", "modified_at"},
     "dataset_row_history": {"dataset_id", "row_index", "identifier",
                             "case_id", "source_id", "archived_at"},
     "dataset_column_history": {"dataset_id", "attribute_id", "source_id",
@@ -835,6 +842,10 @@ def _v5_missing_additive(conn: sqlite3.Connection) -> bool:
             and "value_id" not in _cols("dataset_row_attributes"):
         return True
 
+    # dataset_row_payloads is a dependent slice: an orphan copy left behind by
+    # an older upgrade/test simulation must not count as dataset evidence on
+    # its own (the marker + core tables branch below detects a current-shape
+    # project that merely lacks the payload table).
     dataset_tables = {"datasets", "dataset_columns", "dataset_rows",
                       "dataset_row_history", "dataset_column_history",
                       "dataset_inferred_options", "dataset_row_attributes",
@@ -842,7 +853,7 @@ def _v5_missing_additive(conn: sqlite3.Connection) -> bool:
     orig_dataset = {"datasets", "dataset_columns", "dataset_rows"}
     new_dataset = {"dataset_row_history", "dataset_column_history",
                    "dataset_inferred_options", "dataset_row_attributes",
-                   "dataset_value_tracking"}
+                   "dataset_value_tracking", "dataset_row_payloads"}
     has_ds_marker = False
     if "meta" in tables:
         has_ds_marker = conn.execute(
@@ -1560,6 +1571,17 @@ _V5_DDL = [
     "CREATE INDEX IF NOT EXISTS idx_dataset_rows_case ON dataset_rows(case_id)",
     "CREATE INDEX IF NOT EXISTS idx_dataset_rows_source ON dataset_rows(source_id)",
     "CREATE INDEX IF NOT EXISTS idx_dataset_columns_attr ON dataset_columns(attribute_id)",
+    """CREATE TABLE IF NOT EXISTS dataset_row_payloads (
+        dataset_id TEXT NOT NULL,
+        row_index INTEGER NOT NULL CHECK (row_index >= 0),
+        native_row_id TEXT NOT NULL,
+        values_json TEXT NOT NULL,
+        modified_at TEXT,
+        PRIMARY KEY (dataset_id, row_index),
+        UNIQUE (dataset_id, native_row_id),
+        FOREIGN KEY (dataset_id, row_index)
+            REFERENCES dataset_rows(dataset_id, row_index) ON DELETE CASCADE
+    )""",
     """CREATE TABLE IF NOT EXISTS dataset_row_history (
         dataset_id TEXT NOT NULL,
         row_index INTEGER NOT NULL,
@@ -1679,6 +1701,7 @@ _V5_PK_SPECS = {
     "datasets": ["source_id"],
     "dataset_columns": ["id"],
     "dataset_rows": ["dataset_id", "row_index"],
+    "dataset_row_payloads": ["dataset_id", "row_index"],
     "dataset_row_history": ["dataset_id", "row_index"],
     "dataset_column_history": ["dataset_id", "attribute_id"],
     "dataset_inferred_options": ["attribute_id", "label"],
@@ -1712,6 +1735,8 @@ _V5_NOT_NULL_SPECS = {
     "dataset_columns": ["id", "dataset_id", "ordinal", "name",
                         "display_name", "data_type", "role", "question_text"],
     "dataset_rows": ["dataset_id", "row_index", "identifier"],
+    "dataset_row_payloads": ["dataset_id", "row_index", "native_row_id",
+                             "values_json"],
     "dataset_row_history": ["dataset_id", "row_index", "identifier",
                             "archived_at"],
     "dataset_column_history": ["dataset_id", "attribute_id", "archived_at"],
@@ -1752,6 +1777,7 @@ _V5_CHECK_TOKENS = {
         "CHECK (DATA_TYPE IN ('TEXT','INTEGER','NUMBER','DATE','BOOLEAN','SINGLE_SELECT','MULTI_SELECT'))",
         "CHECK (ROLE IN ('CODABLE','CLASSIFYING','IGNORE'))"],
     "dataset_rows": ["CHECK (ROW_INDEX >= 0)"],
+    "dataset_row_payloads": ["CHECK (ROW_INDEX >= 0)"],
 }
 
 

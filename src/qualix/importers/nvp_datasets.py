@@ -497,6 +497,18 @@ def materialize_dataset(
             (anchor_id, r["row_index"], r["identifier"],
              r["case_id"], ctx["response_sources"].get(r["row_index"])),
         )
+        # Immutable original lexical values, ordinal-indexed (null preserved).
+        max_ordinal = max(c["ordinal"] for c in cols)
+        ordered = [r["values"].get(i) for i in range(max_ordinal + 1)]
+        project.execute(
+            """INSERT INTO dataset_row_payloads
+               (dataset_id, row_index, native_row_id, values_json, modified_at)
+               VALUES (?,?,?,?,?)""",
+            (anchor_id, r["row_index"], str(r["native_row_id"]),
+             json.dumps(ordered, ensure_ascii=False), r.get("modified_at")),
+        )
+        report["dataset_row_payloads"] = report.get(
+            "dataset_row_payloads", 0) + 1
     project.execute(
         "INSERT OR REPLACE INTO dataset_value_tracking(dataset_id, tracked_at) "
         "VALUES (?,?)", (anchor_id, now))

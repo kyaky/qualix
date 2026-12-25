@@ -228,13 +228,14 @@ Alumnae Survey** (Project.Version 20.8.0.3). After import: 104 codes, 520 cases,
 matrix/result connection nodes), 3 sources + 3 memos, 8 sets, 13 queries and 16 matrices.
 Survey datasets are now fully materialized: all 519 rows become generated per-response sources
 with 2,608 cell regions, 519 case bindings, 6,312 cell references plus 6 structural whole-column
-references, and `case code --row --col` resolves to the response source. Search, codebook, cases,
-reports, QDPX export, self-check, audit verification, undo/redo and dataset-scoped queries pass in
-that run. Known limits: typed attributes fall back to text when native sentinel values
-("Unassigned"/"Not Applicable") are present, queries and matrices are imported as metadata/raw XML
-and cannot be executed by Qualix, original media blobs are not extracted, and one attribute maps
-to a codable column rather than a physical classifying column (reported in import diagnostics).
-No other NVivo version or sample has been verified.
+references, row-level original payloads, and `case code --row --col` resolves to the response
+source. Search, codebook, cases, reports, QDPX export/import (cell selections projected and
+verified round-trip on the sample), self-check, audit verification, undo/redo and dataset-scoped
+queries pass in that run. Known limits: typed attributes fall back to text when native sentinel
+values ("Unassigned"/"Not Applicable") are present, queries and matrices are imported as metadata/
+raw XML and cannot be executed by Qualix, original media blobs are not extracted, and one attribute
+maps to a codable column rather than a physical classifying column (reported in import
+diagnostics). No other NVivo version or sample has been verified.
 
 See [`docs/NVIVO-COMPATIBILITY.md`](docs/NVIVO-COMPATIBILITY.md) for the format research, adapter
 design, version notes, known gaps and macOS `.nvpx` gates.

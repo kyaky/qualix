@@ -152,6 +152,7 @@ def test_complete_dataset_materializes_response_sources_cases_and_refs(tmp_path)
         assert rep["dataset_direct_attribute_matches"] == 0  # no attributes here
         assert rep["dataset_cell_references"] == 2
         assert rep["dataset_whole_column_references"] == 1
+        assert rep["dataset_row_payloads"] == 2
         assert rep["skipped_references"] == 1
         assert rep["skipped_reference_reasons"] == {
             "unmapped_target_type:14": 1}
@@ -167,6 +168,13 @@ def test_complete_dataset_materializes_response_sources_cases_and_refs(tmp_path)
         assert cols["Column0"]["role"] == "classifying"
         assert cols["Column1"]["role"] == "codable"
         assert cols["Column1"]["question_text"] == "Answer"
+        payloads = [dict(r) for r in p.query(
+            "SELECT row_index, native_row_id, values_json FROM dataset_row_payloads "
+            "ORDER BY row_index")]
+        assert [r["native_row_id"] for r in payloads] == ["1", "2"]
+        import json as _json
+        assert _json.loads(payloads[0]["values_json"]) == ["1001", "Great service"]
+        assert _json.loads(payloads[1]["values_json"]) == ["1002", None]
 
         row0 = ds["rows"][0]
         text = p.scalar(
@@ -238,6 +246,66 @@ def test_preview_only_dataset_keeps_legacy_import_path(tmp_path):
             (_guid(30),))
         assert ref["start_y"] == 1
         assert ref["source_id"] == payload["datasets"][0]["source_id"].lower()
+    finally:
+        p.close()
+
+
+def test_qdpx_projects_cell_and_whole_column_references(tmp_path):
+    from qualix.services import qdpx
+    src = Project.create(tmp_path / "qdpx-src.qlx", "QDPX src")
+    try:
+        import_legacy_export(src, _payload())
+        report = qdpx.export_loss_report(src)
+        by = {x["entity"]: x for x in report["items"]}
+        assert by["coding_references.cell_projected"]["count"] == 1
+        assert by["coding_references.region_bound"]["count"] == 1
+        assert by["coding_references.extension_only"]["count"] == 1
+        archive = tmp_path / "native-ds.qdpx"
+        qdpx.export_qdpx(src, archive)
+        dst = Project.create(tmp_path / "qdpx-dst.qlx", "QDPX dst")
+        try:
+            counts = qdpx.import_qdpx(dst, archive)
+            assert counts["coding_references"] == 3
+            assert counts["codes"] >= 1
+            assert dst.self_check()["ok"] is True
+            # Standard projected code reference keeps its readable quote.
+            std = dst.query_one(
+                "SELECT r.*, s.plain_text FROM coding_references r "
+                "JOIN sources s ON s.item_id = r.source_id "
+                "JOIN items i ON i.id = r.code_id WHERE i.type = 'code' "
+                "AND r.ref_type = 'coding' AND r.start_z IS NULL LIMIT 1")
+            assert std["plain_text"][std["start_x"]:std["start_x"] + std["length_x"]] == "Great service"
+            # Case-target cell evidence and the structural whole-column
+            # reference round-trip through the extension.
+            assert dst.scalar(
+                "SELECT COUNT(*) FROM coding_references r JOIN items i "
+                "ON i.id = r.code_id WHERE i.type = 'case'") == 1
+            whole = dst.query_one(
+                "SELECT * FROM coding_references WHERE ref_type = 'rows'")
+            assert whole["start_y"] is None and whole["start_z"] == 1
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+def test_dataset_row_payloads_are_purged_on_withdrawal(tmp_path):
+    from qualix.services import privacy
+    p = Project.create(tmp_path / "withdraw.qlx", "Withdraw")
+    try:
+        import_legacy_export(p, _payload())
+        assert p.scalar("SELECT COUNT(*) FROM dataset_row_payloads") == 2
+        sid = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 0")
+        privacy.withdraw_sources(p, [sid], reason="test withdrawal")
+        remaining = [dict(r) for r in p.query(
+            "SELECT row_index, values_json FROM dataset_row_payloads")]
+        assert [r["row_index"] for r in remaining] == [1]
+        assert "Great service" not in remaining[0]["values_json"]
+        assert "Great service" not in (p.scalar(
+            "SELECT group_concat(forward || inverse, '') FROM command_journal") or "")
+        assert p.scalar(
+            "SELECT COUNT(*) FROM dataset_rows WHERE row_index = 0") == 0
+        assert p.self_check()["ok"] is True
     finally:
         p.close()
 

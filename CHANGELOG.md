@@ -17,8 +17,17 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   references (6,312) plus structural whole-column references (6), typed
   attribute mapping with conservative sentinel fallback, dataset-scoped
   queries, cell-aware coverage and `case code --row --col` resolution.
-- Matrix parity discrepancy documented as historical drift (32/32 with
-  references present at matrix creation time).
+- Matrix parity discrepancy documented as historical drift, with a parity
+  test asserting both live 30/32 and historical 32/32 (references present at
+  matrix creation time).
+- Row-scoped `dataset_row_payloads` storage with legacy-import undo/redo,
+  withdrawal purge and journal invalidation coverage.
+- QDPX cell-region projection: standard selections for code/sentiment refs,
+  extension-preserved case-target and whole-column refs (6,318 verified
+  round-trip on the official sample), plus `coding_references.cell_projected`
+  in the loss report.
+- Reader highlights for cell-region coding references on generated response
+  sources (Sources and Coding workspaces).
 
 ## [0.1.0] - 2026-12-25
 

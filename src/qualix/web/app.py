@@ -2193,14 +2193,20 @@ async def api_source_get(proj: Project, request: Request, app: WebApp):
         all_refs = coding_svc.references_for_source(proj, sid)
         refs = identity_svc.filter_references(
             proj, all_refs, _coder_query(request))
+        region_rows = sources_svc.list_regions(proj, sid)
+        region_map = {r["id"]: r for r in region_rows}
         for r in refs:
             r["coded_text"] = coding_svc.coded_text(proj, r)
+            if r.get("region_id") and r["region_id"] in region_map:
+                reg = region_map[r["region_id"]]
+                r["region_start_x"] = reg["start_x"]
+                r["region_kind"] = reg.get("kind")
         payload = {
             "source": src,
             "references": refs,
             "total_references": len(all_refs),
             "ai_coder": identity_svc.ai_coder_profile(proj),
-            "regions": sources_svc.list_regions(proj, sid),
+            "regions": region_rows,
             "coverage": coding_svc.coverage_for_source_refs(proj, sid, refs),
             "global_coverage": coding_svc.coverage_for_source_refs(
                 proj, sid, all_refs),

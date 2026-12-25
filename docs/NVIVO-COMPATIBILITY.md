@@ -88,13 +88,15 @@
 - 临时副本 attach → 读取耗时约 15-20s；数据库表 31 个 + 大量 view；`Item` 2543 行，`NodeReference` 17465 行，`Role` 15840 行，`EventLog` 4166 行，动态 Dataset 表 1 个（27 列）。
 - 导入到 qualix 后：title=`Top High School Alumnae Survey 01032020`，codes=104，cases=520，attributes=19，attribute_values=9861，coding_references=6318，sources=3（2 text + 1 dataset anchor）＋519 个 generated response sources＋3 memos，sets=8（3 dynamic + 5 static），links=32，queries=13，matrices=16；`self_check().ok=True`、v5 一致性通过、审计链有效；搜索/代码本/案例/API（`/api/v1/project`、`/api/v1/codes`、`/api/v1/cases`、`/api/v1/codebook/tree`、`/api/v1/matrices`、`/api/v1/datasets/{anchor}`、`/api/v1/reports/summary`）均正常响应；单次 undo/redo 可完整撤销/恢复 datasets、regions 与 references。
 - 数据集验收门禁（与 Codex high 对齐并实测）：datasets=1，rows=519，columns=25（codable=6，classifying=19），response sources=519，cell regions=2,608（等于 6 个 codable 列非空单元格数），dataset_rows.case_id 匹配=519/519（0 未匹配、0 重复标识符），18 个 classifying 列按名称直接匹配属性（第 19 个属性由 codable 列派生，`Respondent ID` 为标识列，均在 diagnostics 报告），cell refs=6,312 + whole-column refs=6 = 6,318，跳过 11,147 全部为 `unmapped_target_type:14`（450 个不同结果节点），`dataset_span_adjusted=52`。
-- 消费侧验收：`coding.coded_text` 对 cell 引用返回精确单元格文本（前 2,000 条检查 0 差异），`coverage_for_source`/`coverage_for_code` 将 cell 引用投影到响应源文本并正确合并，`queries.sources_for_scope(dataset_anchor)` 展开为 519 个响应源（不把 summary 当证据），`case code --row --col` 将 anchor 坐标解析到对应响应源/区域并通过 attachment 校验。
+- 消费侧验收：`coding.coded_text` 对 cell 引用返回精确单元格文本（前 2,000 条检查 0 差异），`coverage_for_source`/`coverage_for_code` 将 cell 引用投影到响应源文本并正确合并，`queries.sources_for_scope(dataset_anchor)` 展开为 519 个响应源（不把 summary 当证据），`case code --row --col` 将 anchor 坐标解析到对应响应源/区域并通过 attachment 校验；React 源码详情 API 为 cell 引用补充 `region_start_x`/`region_kind`，Sources 与 Coding 阅读器据此在响应源文本上高亮原生选择。
+- 行级原始值：新增 `dataset_row_payloads` 表（v5 additive，按 `(dataset_id,row_index)` 主键、复合外键级联删除），保存 ordinal 索引的原始词法值数组（保留 null/空串）；随 legacy import 快照支持 undo/redo，隐私撤回时删除并在 journal 全表失效列表中清除引用；包含定向撤回测试（`Great service` 不再出现在 payload/command_journal）。
+- QDPX 投影：普通 code/sentiment cell 引用（3,991）投影到 response source 文档偏移作为标准 `PlainTextSelection`；case-target cell 引用（2,321）与整列引用（6）通过 extension sidecar 投影保留；真实 sample export→import 回环得到 6,318 references（含 2,321 case-target、6 rows-type、0 region-bound），reimport losses 为空，import self-check 通过；loss report 新增 `coding_references.cell_projected`（partial）。
 - 保留统计：本 sample 中 17465 refs 有 6318 导入，其余 11,147 主要为 `unmapped_target_type:14`（NVivo 矩阵/自动编码结果连接节点，不应当作普通 code/case 导入）。
 
 ## 5. 已知差距 / “完美支持”下一步路线
 
 P0（影响真实项目可用性）：
-1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）。剩余：行级原始值快照表（`dataset_row_payloads`，含 journal/privacy 集成）、显式 select 域 options 策略、QDPX 对 cell 引用的投影、数据集导航 UI。
+1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）、行级原始值快照与撤回清理、QDPX cell 投影、阅读器高亮。剩余：显式 select 域 options 策略、专用 dataset grid/导航 UI、UTF-16 偏移与其他版本样本验证。
 2. **Mac `.nvpx`**：SQL Anywhere 读取。当前已提供默认关闭的适配器骨架（见第 8 节）；真实 Mac 项目上仍需完成运行时、凭据、连接隔离、抽取超时与保真度验证，未验证前建议导出 QDPX/QDC 或在 Windows 转换。
 3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Object` 原始媒体字节按需提取（PDF/音视频/图片），避免仅 plain text。
 4. **类型化属性**：已实现基础映射（ExtendedItem DataType → text/integer/number/date/boolean，`value_number/value_date/value_bool`），并对包含 native 哨兵值（Unassigned/Not Applicable）的属性保守回退 text；剩余：显式 options 域、更多版本 DataType 样本验证、QDPX/报表对 typed value 的完整覆盖。

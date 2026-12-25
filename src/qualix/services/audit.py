@@ -34,7 +34,7 @@ _ALLOWED_TABLES = {
     "framework_summaries", "framework_summary_links",
     "datasets", "dataset_columns", "dataset_rows",
     "dataset_inferred_options", "dataset_row_attributes",
-    "dataset_value_tracking",
+    "dataset_value_tracking", "dataset_row_payloads",
 }
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -721,6 +721,7 @@ _ROW_KEYS: dict[str, tuple[str, ...]] = {
     "dataset_inferred_options": ("attribute_id", "label"),
     "dataset_row_attributes": ("dataset_id", "row_index", "attribute_id", "value_id"),
     "dataset_value_tracking": ("dataset_id",),
+    "dataset_row_payloads": ("dataset_id", "row_index"),
     "framework_summary_links": ("id",),
 }
 

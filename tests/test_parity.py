@@ -1,6 +1,6 @@
 """Parity tests: qualix vs ground truth from a reference desktop QDA sample project.
 
-Fixture: `fixtures/sample_project_export.json` — a read-only export of the
+Fixture: `fixtures/sample_project_export.json` - a read-only export of the
 reference sample project database, produced by the workspace bridge script.
 The tests compare what qualix imports and computes with what the reference
 application itself stored.
@@ -304,10 +304,12 @@ def test_matrix_coding_matches_reference_cells(sample):
     expected = [[cell_counts.get((ri, ci), 0) for ci in range(len(cols))]
                 for ri in range(len(rows))]
 
-    # 30 of 32 cells match the stored cell reference counts exactly.
-    # Row 5 ("Due to regulations") differs by +1 on columns 0 and 2: the reference
-    # appears to merge two intersecting references that qualix counts
-    # separately.  This edge is documented as an open question.
+    # Live result: 30 of 32 cells match the saved matrix.  Row 5
+    # ("Due to regulations") differs by +1 on columns 0 and 2 because the
+    # saved matrix was generated on 2010-06-28 while one coding for that row
+    # was added on 2010-07-22 (0830792c-8ee1-46f6-94cc-f7ad23542805).
+    # Live query semantics stay unchanged; see the historical assertion below
+    # and docs/PARITY.md.
     for ri, (ours, theirs) in enumerate(zip(res["cells"], expected)):
         if ri == 5:
             assert ours == [2, 2, 3, 1]
@@ -315,6 +317,31 @@ def test_matrix_coding_matches_reference_cells(sample):
             assert ours[1] == theirs[1] and ours[3] == theirs[3]
             continue
         assert ours == theirs, f"row {ri}: qualix {ours} vs reference {theirs}"
+
+    # Historical assertion: reconstruct the matrix with only references that
+    # existed when the matrix item was created.  All 32/32 cells match.
+    matrix_item = proj.query_one(
+        "SELECT created_at FROM items WHERE id = ?", (mid,))
+    cutoff = matrix_item["created_at"]
+    newer = [dict(r) for r in proj.query(
+        "SELECT * FROM coding_references WHERE created_at > ?", (cutoff,))]
+    later = proj.query_one(
+        "SELECT created_at FROM coding_references WHERE id = ?",
+        ("0830792c-8ee1-46f6-94cc-f7ad23542805",))
+    assert later is not None and later["created_at"] > cutoff
+    try:
+        proj.execute("DELETE FROM coding_references WHERE created_at > ?",
+                     (cutoff,))
+        hist = queries.matrix_coding(proj, row_desc, col_desc,
+                                     scope_ids=[survey], count="references")
+        assert hist["cells"] == expected, "historical matrix must match 32/32"
+    finally:
+        if newer:
+            cols = list(newer[0].keys())
+            ph = ",".join("?" for _ in cols)
+            proj.executemany(
+                f"INSERT INTO coding_references ({','.join(cols)}) VALUES ({ph})",
+                [tuple(r[c] for c in cols) for r in newer])
 
 
 # ---- 6. crosstab parity --------------------------------------------------

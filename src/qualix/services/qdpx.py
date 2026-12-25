@@ -203,7 +203,15 @@ def export_loss_report(project: Project, *, redaction: str = "none",
     total_refs = count("SELECT COUNT(*) FROM coding_references")
     region_refs = count(
         "SELECT COUNT(*) FROM coding_references WHERE region_id IS NOT NULL")
-    standard_refs = count(
+    cell_standard_refs = count(
+        """SELECT COUNT(*) FROM coding_references r
+           JOIN regions reg ON reg.id = r.region_id AND reg.kind = 'cell'
+           JOIN items ci ON ci.id = r.code_id AND ci.type = 'code'
+           JOIN items si ON si.id = r.source_id AND si.type = 'source'
+           WHERE COALESCE(r.ref_type, 'coding') = 'coding'
+             AND r.start_x >= 0 AND r.length_x > 0
+             AND r.start_x + r.length_x <= reg.length_x""")
+    plain_standard_refs = count(
         """SELECT COUNT(*) FROM coding_references r
            JOIN items ci ON ci.id = r.code_id AND ci.type = 'code'
            JOIN items si ON si.id = r.source_id AND si.type = 'source'
@@ -212,10 +220,16 @@ def export_loss_report(project: Project, *, redaction: str = "none",
              AND r.start_y IS NULL
              AND r.length_y IS NULL
              AND r.start_z IS NULL""")
-    add("coding_references.region_bound", region_refs,
-        "region-bound coding selections are not exported")
+    standard_refs = plain_standard_refs + cell_standard_refs
+    add("coding_references.cell_projected", cell_standard_refs,
+        "cell-region selections are projected onto generated response source "
+        "text; native dataset row/column coordinates stay in source metadata",
+        "partial")
+    add("coding_references.region_bound", max(0, region_refs - cell_standard_refs),
+        "non-cell region-bound coding selections are not projected onto text",
+        _ext("preserved_extension"))
     add("coding_references.extension_only",
-        max(0, total_refs - region_refs - standard_refs),
+        max(0, total_refs - region_refs - plain_standard_refs),
         "preserved only in qualix-extension.json; not a standard QDA-XML selection",
         _ext("preserved_extension"))
     add("codebook.folders_as_categories",
@@ -867,7 +881,7 @@ def export_qdpx(project: Project, path: str | Path, *,
             "targetGUID": _annotation_note_guid[ann["id"]]})
 
     def _standard_ref_rows(source_id: str):
-        rows = project.query(
+        rows = [dict(r) for r in project.query(
             """SELECT r.* FROM coding_references r
                JOIN items ci ON ci.id = r.code_id AND ci.type = 'code'
                JOIN items si ON si.id = r.source_id AND si.type = 'source'
@@ -876,7 +890,24 @@ def export_qdpx(project: Project, path: str | Path, *,
                  AND r.start_y IS NULL
                  AND r.length_y IS NULL
                  AND r.start_z IS NULL
-               ORDER BY r.start_x""", (source_id,))
+               ORDER BY r.start_x""", (source_id,))]
+        # Project cell-region code references onto the readable response text.
+        for r in project.query(
+                """SELECT r.*, reg.start_x AS region_start
+                   FROM coding_references r
+                   JOIN regions reg ON reg.id = r.region_id AND reg.kind = 'cell'
+                   JOIN items ci ON ci.id = r.code_id AND ci.type = 'code'
+                   JOIN items si ON si.id = r.source_id AND si.type = 'source'
+                   WHERE r.source_id = ?
+                     AND COALESCE(r.ref_type, 'coding') = 'coding'
+                     AND r.start_x >= 0 AND r.length_x > 0
+                     AND r.start_x + r.length_x <= reg.length_x
+                   ORDER BY reg.start_x + r.start_x, r.id""", (source_id,)):
+            item = dict(r)
+            item["start_x"] = int(r["region_start"] or 0) + int(r["start_x"] or 0)
+            item["length_x"] = int(r["length_x"] or 0)
+            rows.append(item)
+        rows.sort(key=lambda r: (int(r["start_x"]), str(r["id"])))
         if not masked:
             return rows
         out = []
@@ -969,10 +1000,23 @@ def export_qdpx(project: Project, path: str | Path, *,
             current_remap = {}
             if masked:
                 raw_text = s["plain_text"] or ""
-                all_refs = project.query(
+                all_refs = [dict(r) for r in project.query(
                     "SELECT id, start_x, length_x FROM coding_references "
                     "WHERE source_id = ? AND region_id IS NULL "
-                    "ORDER BY start_x, id", (s["item_id"],))
+                    "ORDER BY start_x, id", (s["item_id"],))]
+                all_refs.extend(dict(r) for r in project.query(
+                    """SELECT r.id,
+                              reg.start_x + r.start_x AS start_x,
+                              r.length_x AS length_x
+                       FROM coding_references r
+                       JOIN regions reg ON reg.id = r.region_id
+                            AND reg.kind = 'cell'
+                       WHERE r.source_id = ?
+                         AND COALESCE(r.ref_type, 'coding') = 'coding'
+                         AND r.start_x >= 0 AND r.length_x > 0
+                         AND r.start_x + r.length_x <= reg.length_x
+                       ORDER BY start_x, r.id""", (s["item_id"],)))
+                all_refs.sort(key=lambda r: (int(r["start_x"]), str(r["id"])))
                 span_links = project.query(
                     "SELECT id, start_x, length_x FROM case_source_links "
                     "WHERE source_id = ? AND link_kind = 'span' "
@@ -1279,20 +1323,38 @@ def export_qdpx(project: Project, path: str | Path, *,
     extension_refs: list[dict[str, Any]] = []
     exported_source_set = set(exported_source_ids)
     for r in project.query(
-            "SELECT * FROM coding_references ORDER BY source_id, start_x, id"):
-        if r["id"] in standard_ref_ids or r["region_id"] is not None:
+            """SELECT r.*, reg.start_x AS region_start,
+                      reg.kind AS region_kind, reg.source_id AS region_source_id
+               FROM coding_references r
+               LEFT JOIN regions reg ON reg.id = r.region_id
+               ORDER BY r.source_id, r.start_x, r.id"""):
+        if r["id"] in standard_ref_ids:
             continue
-        if not direct and (r["source_id"] not in exported_guids
+        source_guid = r["source_id"]
+        if r["region_id"] is not None:
+            # Cell-region references not exported as standard selections
+            # (for example case-target evidence) are projected onto the
+            # readable response source and round-trip through the extension.
+            if r["region_kind"] != "cell":
+                continue
+            source_guid = r["region_source_id"] or source_guid
+            proj_x = int(r["region_start"] or 0) + int(r["start_x"] or 0)
+            proj_len = int(r["length_x"] or 0)
+            if proj_x < 0 or proj_len <= 0:
+                continue
+        else:
+            proj_x, proj_len = r["start_x"], r["length_x"]
+        if not direct and (source_guid not in exported_guids
                            or r["code_id"] not in exported_guids):
             continue
-        start_x, length_x = r["start_x"], r["length_x"]
+        start_x, length_x = proj_x, proj_len
         if masked and r["id"] in remapped_by_ref:
             start_x, length_x = remapped_by_ref[r["id"]]
         extension_refs.append({
             "id": r["id"],
-            "source_guid": r["source_id"],
+            "source_guid": source_guid,
             "code_guid": r["code_id"],
-            "source_id": r["source_id"],
+            "source_id": source_guid,
             "code_id": r["code_id"],
             "region_id": None,
             "ref_type": r["ref_type"],

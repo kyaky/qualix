@@ -139,15 +139,20 @@ function renderHighlighted(
     return bmap ? bmap[c] : c;
   };
   const spans = refs
-    .filter((r) => !r.region_id
-      && (!r.ref_type || r.ref_type === "coding")
-      && r.start_x >= 0 && r.length_x > 0
-      && r.start_x + r.length_x <= totalCp)
-    .map((r) => ({
-      ...r,
-      u16Start: toU16(r.start_x),
-      u16End: toU16(r.start_x + r.length_x),
-    }))
+    .filter((r) => {
+      if (r.ref_type && r.ref_type !== "coding") return false;
+      if (r.region_id && r.region_kind !== "cell") return false;
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      return start >= 0 && r.length_x > 0 && start + r.length_x <= totalCp;
+    })
+    .map((r) => {
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      return {
+        ...r,
+        u16Start: toU16(start),
+        u16End: toU16(start + r.length_x),
+      };
+    })
     .sort((a, b) => a.u16Start - b.u16Start || a.u16End - b.u16End);
   // Keep compatibility with refs whose coordinates are already UTF-16 code
   // units (legacy behaviour only when text has no astral chars: identical).
@@ -591,8 +596,10 @@ export default function CodingPanel({
     if (!detail) return [];
     const names: string[] = [];
     for (const r of detail.references) {
-      if (r.region_id || (r.ref_type && r.ref_type !== "coding")) continue;
-      if (r.start_x <= cp && cp < r.start_x + r.length_x) {
+      if (r.ref_type && r.ref_type !== "coding") continue;
+      if (r.region_id && r.region_kind !== "cell") continue;
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      if (start <= cp && cp < start + r.length_x) {
         names.push(r.code_path || r.code_name || "code");
       }
     }

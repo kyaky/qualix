@@ -218,13 +218,16 @@ function renderHighlighted(
 ): ReactNode[] {
   if (!text) return [<span key="0">(No text in this source yet.)</span>];
   const spans = refs
-    .filter((r) => !r.region_id
-      && (!r.ref_type || r.ref_type === "coding")
-      && r.start_x >= 0 && r.length_x > 0
-      && r.start_x + r.length_x <= text.length)
+    .filter((r) => {
+      if (r.ref_type && r.ref_type !== "coding") return false;
+      if (r.region_id && r.region_kind !== "cell") return false;
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      return start >= 0 && r.length_x > 0 && start + r.length_x <= text.length;
+    })
     .map((r) => {
-      const s = cpToU16(text, r.start_x);
-      const e = cpToU16(text, r.start_x + r.length_x);
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      const s = cpToU16(text, start);
+      const e = cpToU16(text, start + r.length_x);
       return { ...r, u16Start: s, u16End: e };
     });
   const annSpans = annotations
@@ -1025,8 +1028,10 @@ export default function App() {
     if (!src) return [];
     const names: string[] = [];
     for (const r of src.references) {
-      if (r.region_id || (r.ref_type && r.ref_type !== "coding")) continue;
-      if (r.start_x <= cp && cp < r.start_x + r.length_x) {
+      if (r.ref_type && r.ref_type !== "coding") continue;
+      if (r.region_id && r.region_kind !== "cell") continue;
+      const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
+      if (start <= cp && cp < start + r.length_x) {
         names.push(r.code_path || r.code_name || "code");
       }
     }

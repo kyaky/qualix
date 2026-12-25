@@ -56,14 +56,19 @@ cases by respondent identifier, 6,312 cell references map onto regions with
 cell-local offsets (plus 6 structural whole-column references on the
 dataset anchor), dataset-scoped queries expand to the response sources, and
 `case code --row --col` resolves an anchor row/column to the right response.
-Typed attributes map from native `DataType` codes and fall back to text when
-native sentinel values are present.
+Original row values are stored in `dataset_row_payloads` and purged on
+withdrawal. QDPX projects cell selections onto response text (standard code
+and sentiment selections, extension-preserved case-target and whole-column
+references); the official sample round-trips all 6,318 references. Typed
+attributes map from native `DataType` codes and fall back to text when native
+sentinel values are present.
 
-Known limits after import: the row-scoped original-value snapshot table and
-explicit select-domain options are not yet stored, QDPX does not yet project
-dataset cell references, queries/matrices are stored as metadata/raw XML (not
-executable), media blobs are not extracted, password-protected projects are
-not handled, and `.nvp15`/older versions are unverified. Details and roadmap:
+Known limits after import: explicit select-domain options are not created
+automatically, there is no dedicated dataset grid view yet (rows open as
+response sources with cell highlights), queries/matrices are stored as
+metadata/raw XML (not executable), media blobs are not extracted,
+password-protected projects are not handled, and `.nvp15`/older versions are
+unverified. Details and roadmap:
 [`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md).
 
 ### macOS `.nvpx` (experimental)

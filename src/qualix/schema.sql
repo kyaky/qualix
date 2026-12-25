@@ -155,6 +155,20 @@ CREATE TABLE dataset_rows (
 CREATE INDEX idx_dataset_rows_case ON dataset_rows(case_id);
 CREATE INDEX idx_dataset_rows_source ON dataset_rows(source_id);
 CREATE INDEX idx_dataset_columns_attr ON dataset_columns(attribute_id);
+-- Immutable row-scoped native/import payload snapshot (ordinal-indexed JSON
+-- array of original lexical cell values, including nulls).  Never exposed by
+-- ordinary/redacted exports; purged with its dataset row and on withdrawal.
+CREATE TABLE dataset_row_payloads (
+    dataset_id    TEXT NOT NULL,
+    row_index     INTEGER NOT NULL CHECK (row_index >= 0),
+    native_row_id TEXT NOT NULL,
+    values_json   TEXT NOT NULL,
+    modified_at   TEXT,
+    PRIMARY KEY (dataset_id, row_index),
+    UNIQUE (dataset_id, native_row_id),
+    FOREIGN KEY (dataset_id, row_index)
+        REFERENCES dataset_rows(dataset_id, row_index) ON DELETE CASCADE
+);
 -- Immutable provenance snapshots so withdrawal/journal purges can still find
 -- deleted dataset mappings and their attribute provenance.
 CREATE TABLE dataset_row_history (
