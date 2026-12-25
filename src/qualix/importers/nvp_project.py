@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from ..db import Project
-from .legacy_project import import_legacy_export
+from .legacy_project import import_legacy_export, media_limits
 
 NVP_MAGIC = b"\x01\x0f\x00\x00"
 
@@ -407,11 +407,16 @@ def run_nvp_bridge(path: str | Path, *, timeout: int = 600,
             md = Path(media_dir)
             md.mkdir(parents=True, exist_ok=True)
             bridge_args += ["-BlobDir", str(md)]
+        cmd_env = os.environ.copy()
+        if media_dir is not None:
+            max_blob, max_total = media_limits()
+            cmd_env["QUALIX_NVP_MAX_MEDIA_BYTES"] = str(max_blob)
+            cmd_env["QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES"] = str(max_total)
         try:
             proc = subprocess.run(
                 bridge_args,
                 capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=timeout,
+                errors="replace", timeout=timeout, env=cmd_env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except subprocess.TimeoutExpired as exc:

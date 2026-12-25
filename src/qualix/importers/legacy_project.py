@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -282,7 +283,8 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any], *,
         "duplicate_references": 0,
         "dataset_diagnostics": [],
         "media_extracted": 0, "media_bytes": 0, "media_deduped": 0,
-        "media_skipped": 0, "media_by_type": {},
+        "media_skipped": 0, "media_by_type": {}, "media_skip_reasons": {},
+        "media_duplicate_entries_ignored": 0, "media_invalid_entries": 0,
         "media_diagnostics": [], "media_diagnostics_truncated": 0,
     }
 
@@ -968,42 +970,128 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any], *,
                  _ts(fw.get("ModifiedDate"))),
             )
 
+    # Additive compatibility summary (report_version 2): counts always come
+    # from this import, and unsupported semantics remain visible.
+    dynamic_sets = int(project.scalar(
+        "SELECT COUNT(*) FROM sets WHERE criteria LIKE '%legacy_criteria_xml%'"
+    ) or 0)
+    event_history = bool(payload.get("event_log"))
+    group_permissions = bool(
+        payload.get("user_groups") or payload.get("item_authorisation")
+        or payload.get("members"))
+    metadata_only = {
+        "queries": int(report.get("queries") or 0),
+        "matrices": int(report.get("matrices") or 0),
+        "dynamic_sets": dynamic_sets,
+    }
+    unsupported = {
+        "event_history": event_history,
+        "group_permissions": group_permissions,
+    }
+    partial = bool(
+        any(metadata_only.values()) or any(unsupported.values())
+        or report.get("skipped_items") or report.get("skipped_references")
+        or report.get("duplicate_references") or report.get("unmapped_roles")
+        or report.get("dataset_diagnostics"))
+    report["report_version"] = 2
+    report["compatibility"] = {
+        "status": "partial" if partial else "complete",
+        "metadata_only": metadata_only,
+        "unsupported": unsupported,
+    }
     project.touch()
     return report
 
 
 _MEDIA_SUBTYPES = {"pdf", "picture", "audio", "video"}
+_MEDIA_ITEM_TYPES = {"audio": 31, "video": 32, "picture": 33, "pdf": 34}
+_MEDIA_STATUSES = {"ok", "oversized", "total_oversized", "read_error",
+                   "extract_error"}
+DEFAULT_MAX_MEDIA_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_MEDIA_TOTAL_BYTES = 256 * 1024 * 1024
 
 
-def _media_magic_ok(subtype: str, head: bytes) -> bool:
-    h = head[:16]
+def _positive_limit(name: str, default: int, environ: Any = None) -> int:
+    env = os.environ if environ is None else environ
+    raw = str(env.get(name, "") or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw, 10)
+    except ValueError:
+        raise ValueError(f"{name} must be a positive integer") from None
+    if value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+    return value
+
+
+def media_limits(environ: Any = None) -> tuple[int, int]:
+    """Configured per-object and aggregate native media byte budgets."""
+    return (
+        _positive_limit("QUALIX_NVP_MAX_MEDIA_BYTES",
+                        DEFAULT_MAX_MEDIA_BYTES, environ),
+        _positive_limit("QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES",
+                        DEFAULT_MAX_MEDIA_TOTAL_BYTES, environ),
+    )
+
+
+def _media_container(subtype: str, head: bytes) -> tuple[str, str] | None:
+    h = head[:32]
     if subtype == "pdf":
-        return h.startswith(b"%PDF-")
+        if h.startswith(b"%PDF-"):
+            return ("pdf", "application/pdf")
+        return None
     if subtype == "picture":
-        return (h.startswith(b"\xff\xd8\xff")
-                or h.startswith(b"\x89PNG\r\n\x1a\n")
-                or h.startswith(b"GIF87a") or h.startswith(b"GIF89a")
-                or h.startswith(b"BM")
-                or h.startswith(b"II*\x00") or h.startswith(b"MM\x00*")
-                or (h.startswith(b"RIFF") and head[8:12] == b"WEBP"))
+        if h.startswith(b"\xff\xd8\xff"):
+            return ("jpeg", "image/jpeg")
+        if h.startswith(b"\x89PNG\r\n\x1a\n"):
+            return ("png", "image/png")
+        if h.startswith(b"GIF87a") or h.startswith(b"GIF89a"):
+            return ("gif", "image/gif")
+        if h.startswith(b"BM"):
+            return ("bmp", "image/bmp")
+        if h.startswith(b"II*\x00") or h.startswith(b"MM\x00*"):
+            return ("tiff", "image/tiff")
+        if h.startswith(b"RIFF") and h[8:12] == b"WEBP":
+            return ("webp", "image/webp")
+        return None
     if subtype == "audio":
-        return (h.startswith(b"ID3") or h[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")
-                or (h.startswith(b"RIFF") and head[8:12] == b"WAVE")
-                or h.startswith(b"OggS") or h.startswith(b"fLaC")
-                or (h[4:8] == b"ftyp"))
+        if h.startswith(b"ID3") or h[:2] in (
+                b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+            return ("mp3", "audio/mpeg")
+        if h.startswith(b"RIFF") and h[8:12] == b"WAVE":
+            return ("wav", "audio/wav")
+        if h.startswith(b"OggS"):
+            return ("ogg", "audio/ogg")
+        if h.startswith(b"fLaC"):
+            return ("flac", "audio/flac")
+        if h[4:8] == b"ftyp":
+            return ("m4a", "audio/mp4")
+        return None
     if subtype == "video":
-        return (h.startswith(b"\x1aE\xdf\xa3")
-                or (h.startswith(b"RIFF") and head[8:12] == b"AVI ")
-                or h.startswith(b"OggS") or h[4:8] == b"ftyp"
-                or h[4:8] in (b"moov", b"mdat", b"wide")
-                or h.startswith(b"\x00\x00\x01\xba")
-                or h.startswith(b"FLV\x01"))
-    return False
+        if h.startswith(b"\x1aE\xdf\xa3"):
+            return ("webm", "video/webm")
+        if h.startswith(b"RIFF") and h[8:12] == b"AVI ":
+            return ("avi", "video/x-msvideo")
+        if h.startswith(b"OggS"):
+            return ("ogv", "video/ogg")
+        if h[4:8] == b"ftyp":
+            return ("mp4", "video/mp4")
+        if h[4:8] in (b"moov", b"mdat", b"wide"):
+            return ("mov", "video/quicktime")
+        if h.startswith(b"\x00\x00\x01\xba"):
+            return ("mpeg", "video/mpeg")
+        if h.startswith(b"FLV\x01"):
+            return ("flv", "video/x-flv")
+        return None
+    return None
 
 
 def _media_diag(report: dict[str, Any], item_id: str, reason: str,
                 subtype: str | None = None) -> None:
     report["media_skipped"] = int(report.get("media_skipped") or 0) + 1
+    reasons = report.setdefault("media_skip_reasons", {})
+    reasons[reason] = int(reasons.get(reason) or 0) + 1
     diagnostics = report.setdefault("media_diagnostics", [])
     if len(diagnostics) >= 200:
         report["media_diagnostics_truncated"] = int(
@@ -1022,16 +1110,29 @@ def _extract_native_media(project: Project, payload: dict[str, Any],
                           media_dir: Path | None) -> None:
     """Validate bridge-staged native media files and stream them into blobs."""
     from ..services import sources as sources_svc
+    max_blob, max_total = media_limits()
     entries = payload.get("media")
     if not isinstance(entries, list):
         entries = []
-    seen: set[str] = set()
+    by_sid: dict[str, list[dict[str, Any]]] = {}
+    invalid_entries = 0
     for entry in entries:
         if not isinstance(entry, dict):
+            invalid_entries += 1
             continue
         sid = _guid(entry.get("item_id"))
         if not sid:
+            invalid_entries += 1
             continue
+        by_sid.setdefault(sid, []).append(entry)
+    if invalid_entries:
+        report["media_invalid_entries"] = int(
+            report.get("media_invalid_entries") or 0) + invalid_entries
+    seen: set[str] = set()
+    budget_used = 0
+    staging_root = Path(media_dir).resolve() if media_dir is not None else None
+    for sid in sorted(by_sid):
+        group = by_sid[sid]
         if sid not in source_rows:
             _media_diag(report, sid, "source_missing")
             continue
@@ -1040,31 +1141,66 @@ def _extract_native_media(project: Project, payload: dict[str, Any],
         if subtype not in _MEDIA_SUBTYPES:
             _media_diag(report, sid, "unsupported_type", subtype)
             continue
+        first = group[0]
+        if any(item != first for item in group[1:]):
+            seen.add(sid)
+            _media_diag(report, sid, "conflicting_duplicate", subtype)
+            continue
+        if len(group) > 1:
+            report["media_duplicate_entries_ignored"] = int(
+                report.get("media_duplicate_entries_ignored") or 0) + len(group) - 1
         seen.add(sid)
-        status = str(entry.get("status") or "ok")
+        status = first.get("status")
+        if not isinstance(status, str) or status not in _MEDIA_STATUSES:
+            _media_diag(report, sid, "invalid_status", subtype)
+            continue
+        item_type = first.get("item_type")
+        source_type = first.get("source_type")
+        if (not isinstance(item_type, int) or isinstance(item_type, bool)
+                or item_type != _MEDIA_ITEM_TYPES[subtype]):
+            _media_diag(report, sid, "subtype_mismatch", subtype)
+            continue
+        if (not isinstance(source_type, int) or isinstance(source_type, bool)):
+            _media_diag(report, sid, "invalid_type", subtype)
+            continue
         if status != "ok":
             _media_diag(report, sid, status, subtype)
             continue
-        if media_dir is None:
+        if media_dir is None or staging_root is None:
             _media_diag(report, sid, "staging_unavailable", subtype)
             continue
-        token = str(entry.get("token") or "")
-        if not re.fullmatch(r"[0-9a-f]{32}", token):
+        token = first.get("token")
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{32}", token):
             _media_diag(report, sid, "invalid_token", subtype)
             continue
         blob_path = Path(media_dir) / f"{token}.bin"
-        if not blob_path.is_file():
+        if blob_path.is_symlink() or not blob_path.is_file():
             _media_diag(report, sid, "missing_file", subtype)
             continue
         try:
-            byte_length = int(entry.get("byte_length"))
-        except (TypeError, ValueError):
+            if blob_path.resolve().parent != staging_root:
+                _media_diag(report, sid, "invalid_file", subtype)
+                continue
+        except OSError:
+            _media_diag(report, sid, "read_error", subtype)
+            continue
+        byte_length = first.get("byte_length")
+        if (not isinstance(byte_length, int) or isinstance(byte_length, bool)
+                or byte_length < 1):
             _media_diag(report, sid, "invalid_length", subtype)
             continue
-        if byte_length < 1 or blob_path.stat().st_size != byte_length:
+        if byte_length > max_blob:
+            _media_diag(report, sid, "oversized", subtype)
+            continue
+        if budget_used + byte_length > max_total:
+            _media_diag(report, sid, "total_oversized", subtype)
+            continue
+        budget_used += byte_length
+        if blob_path.stat().st_size != byte_length:
             _media_diag(report, sid, "size_mismatch", subtype)
             continue
-        expected_sha = str(entry.get("sha256") or "").lower()
+        expected_sha = first.get("sha256")
+        expected_sha = expected_sha.lower() if isinstance(expected_sha, str) else ""
         if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
             _media_diag(report, sid, "invalid_hash", subtype)
             continue
@@ -1085,9 +1221,11 @@ def _extract_native_media(project: Project, payload: dict[str, Any],
         if digest.hexdigest() != expected_sha:
             _media_diag(report, sid, "hash_mismatch", subtype)
             continue
-        if not _media_magic_ok(subtype, head):
+        container = _media_container(subtype, head)
+        if container is None:
             _media_diag(report, sid, "format_mismatch", subtype)
             continue
+        container_name, mime_type = container
         already = bool(project.scalar(
             "SELECT 1 FROM source_blobs WHERE sha256 = ?", (expected_sha,)))
         try:
@@ -1107,7 +1245,9 @@ def _extract_native_media(project: Project, payload: dict[str, Any],
             meta = {}
         meta["media"] = {
             "extracted": True, "subtype": subtype,
+            "container": container_name, "mime_type": mime_type,
             "byte_length": byte_length, "sha256": stored,
+            "origin": "embedded",
         }
         project.execute(
             "UPDATE sources SET blob_sha256 = ?, metadata = ? WHERE item_id = ?",
@@ -1123,7 +1263,6 @@ def _extract_native_media(project: Project, payload: dict[str, Any],
         subtype = spec[1] if spec else None
         if subtype in _MEDIA_SUBTYPES and sid not in seen:
             _media_diag(report, sid, "missing_content", subtype)
-
 
 def _is_number(value: str) -> bool:
     try:

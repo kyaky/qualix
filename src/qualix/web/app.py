@@ -4362,8 +4362,10 @@ async def api_set_get(proj: Project, request: Request, app: WebApp):
     s = sets_svc.get(proj, request.path_params["set_id"])
     if s is None:
         raise KeyError(f"set not found: {request.path_params['set_id']}")
-    return {"set": sets_svc.public_set(proj, s),
-            "members": sets_svc.members(proj, s["item_id"])}
+    out = sets_svc.public_set(proj, s)
+    members = (sets_svc.members(proj, s["item_id"])
+               if out.get("executable", True) else [])
+    return {"set": out, "members": members}
 
 
 @_wrap

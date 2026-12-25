@@ -30,6 +30,7 @@ import platform
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -315,14 +316,22 @@ def _select_table(conn: Any, table: str, owner: str = _SCHEMA_OWNER) -> list[dic
     return out
 
 
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.time() > deadline:
+        raise NvpFormatError(
+            "native .nvpx extraction timed out before all tables were read")
+
+
 def extract_sqlany_payload(
         conn: Any, *, owner: str = _SCHEMA_OWNER,
-        dataset_tables: Iterable[str] | None = None) -> dict[str, Any]:
+        dataset_tables: Iterable[str] | None = None,
+        deadline: float | None = None) -> dict[str, Any]:
     """Extract the shared bridge payload using an open DB-API connection."""
     payload: dict[str, Any] = {}
     available_tables: set[str] = set()
     table_map = {**_CORE_TABLES, **_OPTIONAL_TABLES}
     for key, table in table_map.items():
+        _check_deadline(deadline)
         cols = _table_columns(conn, table, owner)
         if cols:
             available_tables.add(table)
@@ -348,6 +357,7 @@ def extract_sqlany_payload(
             cur.close()
     datasets: list[dict[str, Any]] = []
     for table in sorted(dataset_tables or []):
+        _check_deadline(deadline)
         rows = _select_table(conn, table, owner)
         datasets.append({
             "name": table,
@@ -427,6 +437,59 @@ def _stop_process(proc: subprocess.Popen[Any] | None) -> None:
         pass
 
 
+def _bound_connection_string(base: str, server: str,
+                             dbname: str) -> str:
+    """Force the connection onto the freshly launched temporary engine/db.
+
+    ServerName/DBN/LINKS/AutoStart are controlled by qualix rather than
+    trusted from the environment; credentials and optional driver parameters
+    are preserved.  This prevents connecting to an unrelated SQL Anywhere
+    server or database.
+    """
+    parts: list[str] = []
+    for raw in base.split(";"):
+        if "=" not in raw:
+            continue
+        key, value = raw.split("=", 1)
+        if key.strip().lower() in {
+                "servername", "dbn", "database", "databasename", "links",
+                "autostart"}:
+            continue
+        parts.append(f"{key.strip()}={value.strip()}")
+    parts.extend([
+        f"ServerName={server}", f"DBN={dbname}",
+        "LINKS=ShMem", "AutoStart=NO",
+    ])
+    return ";".join(parts)
+
+
+def _extract_with_deadline(conn: Any, timeout: float) -> dict[str, Any]:
+    """Run extraction behind a hard deadline even if a DB call blocks."""
+    deadline = time.time() + max(0.1, timeout)
+    result: dict[str, Any] = {}
+    error: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            result["payload"] = extract_sqlany_payload(conn, deadline=deadline)
+        except BaseException as exc:  # propagate to caller thread
+            error.append(exc)
+
+    thread = threading.Thread(
+        target=worker, name="qualix-nvpx-extract", daemon=True)
+    thread.start()
+    thread.join(max(0.1, timeout))
+    if thread.is_alive():
+        raise NvpFormatError(
+            "native .nvpx extraction timed out while reading the temporary "
+            "database")
+    if error:
+        if isinstance(error[0], NvpFormatError):
+            raise error[0]
+        raise error[0]
+    return result.get("payload", {})
+
+
 def run_nvpx_bridge(
         path: str | Path, *, timeout: int = 600,
         runtime: SqlAnywhereRuntime | None = None,
@@ -498,6 +561,8 @@ def run_nvpx_bridge(
                         "database became available")
                 break
             connect_cs = os.environ.get("QUALIX_SQLANY_CONNECT", "").strip()
+            bound_cs = (_bound_connection_string(connect_cs, server, dbname)
+                        if connect_cs else None)
             last_exc: Exception | None = None
             connect_deadline = time.time() + min(20.0, float(timeout))
             while time.time() < connect_deadline:
@@ -506,7 +571,7 @@ def run_nvpx_bridge(
                         "SQL Anywhere engine exited before accepting the "
                         "temporary connection")
                 try:
-                    conn = connect(connect_cs or None)
+                    conn = connect(bound_cs)
                     last_exc = None
                     break
                 except Exception as exc:
@@ -517,7 +582,8 @@ def run_nvpx_bridge(
                     "could not connect to the temporary SQL Anywhere "
                     f"database ({type(last_exc).__name__ if last_exc else 'startup timeout'}); "
                     "verify SQL Anywhere runtime compatibility and credentials") from last_exc
-            payload = extract_sqlany_payload(conn)
+            remaining = max(0.1, float(timeout) - (time.time() - started))
+            payload = _extract_with_deadline(conn, remaining)
         except NvpFormatError:
             raise
         except Exception as exc:

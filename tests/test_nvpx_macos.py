@@ -198,15 +198,47 @@ def test_run_nvpx_bridge_with_fake_engine_and_connection(tmp_path, monkeypatch):
     conn = FakeConn(tables=_core_tables(), rows=_core_rows())
     monkeypatch.setenv("QUALIX_ENABLE_NVPX", "1")
     monkeypatch.setenv("QUALIX_SQLANY_CONNECT",
-                       "ServerName=x;DBN=y;LINKS=ShMem;AutoStart=NO")
+                       "ServerName=x;DBN=y;UID=u;PWD=p;LINKS=ShMem;AutoStart=NO")
+    seen_cs = []
+    def fake_connect(cs):
+        seen_cs.append(cs)
+        return conn
     payload = sa.run_nvpx_bridge(
-        f, runtime=runtime, popen=fake_popen,
-        connector=lambda cs: conn)
+        f, runtime=runtime, popen=fake_popen, connector=fake_connect)
     assert payload["items"]
     args, kwargs = calls[0]
     assert "-r" in args and "-x" in args and "none" in args
     assert "-xs" in args and "none" in args
     assert kwargs.get("shell") is False
+    assert proc.terminated is True
+    # The connection is forced onto the freshly launched temporary engine/db.
+    assert seen_cs and seen_cs[0] is not None
+    bound = dict(part.split("=", 1) for part in seen_cs[0].split(";") if "=" in part)
+    assert bound["ServerName"] == args[args.index("-n") + 1]
+    assert bound["DBN"] == args[len(args) - args[::-1].index("-n")]
+    assert bound["LINKS"] == "ShMem" and bound["AutoStart"] == "NO"
+    assert bound["UID"] == "u" and bound["PWD"] == "p"
+
+
+def test_run_nvpx_bridge_enforces_extraction_deadline(tmp_path, monkeypatch):
+    f = tmp_path / "project.nvpx"
+    f.write_bytes(b"\x00\x00\x00\x00\x00\x00\x09\x00" + b"\x00" * 4096)
+    engine = tmp_path / "dbeng16"
+    engine.write_bytes(b"fake")
+    if os.name != "nt":
+        engine.chmod(0o755)
+    proc = FakeProc()
+    conn = FakeConn(tables=_core_tables(), rows=_core_rows())
+    monkeypatch.setenv("QUALIX_ENABLE_NVPX", "1")
+    monkeypatch.setenv("QUALIX_SQLANY_CONNECT",
+                       "ServerName=x;DBN=y;LINKS=ShMem;AutoStart=NO")
+    import time as _time
+    monkeypatch.setattr(sa, "extract_sqlany_payload",
+                        lambda conn, deadline=None: _time.sleep(1.2))
+    with pytest.raises(NvpFormatError, match="timed out"):
+        sa.run_nvpx_bridge(
+            f, timeout=0.3, runtime=sa.SqlAnywhereRuntime(engine, None),
+            popen=lambda *a, **k: proc, connector=lambda cs: conn)
     assert proc.terminated is True
 
 

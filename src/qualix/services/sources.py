@@ -207,9 +207,10 @@ def store_blob_path(project: Project, path: Path, *, sha256: str,
                     byte_length: int | None = None) -> str:
     """Stream a private temporary file into the content-addressed blob store.
 
-    The caller must already have validated the stream hash/length.  Existing
-    rows are byte-compared (also streamed) so a SHA-256 collision cannot
-    silently substitute different content.
+    The bytes actually read from the stream are hashed again while writing (or
+    comparing against an existing row), and both the final digest and length
+    must match the caller's validated metadata.  This closes the window where
+    a staging file changes between validation and storage.
     """
     digest = sha256.lower()
     expected = int(byte_length if byte_length is not None else path.stat().st_size)
@@ -219,46 +220,60 @@ def store_blob_path(project: Project, path: Path, *, sha256: str,
     if existing is not None:
         if int(existing["size_bytes"]) != expected:
             raise ValueError("source blob store hash collision")
+        actual = hashlib.sha256()
+        offset = 0
         if hasattr(project.conn, "blobopen"):
             with project.conn.blobopen(
                     "source_blobs", "data", int(existing["rowid"]),
                     readonly=True) as blob:
                 with path.open("rb") as handle:
-                    offset = 0
                     while True:
                         chunk = handle.read(1024 * 1024)
                         if not chunk:
                             break
                         if bytes(blob[offset:offset + len(chunk)]) != chunk:
                             raise ValueError("source blob store hash collision")
+                        actual.update(chunk)
                         offset += len(chunk)
         else:
-            if bytes(project.conn.execute(
-                    "SELECT data FROM source_blobs WHERE sha256 = ?",
-                    (digest,)).fetchone()[0]) != path.read_bytes():
-                raise ValueError("source blob store hash collision")
+            existing_data = bytes(project.conn.execute(
+                "SELECT data FROM source_blobs WHERE sha256 = ?",
+                (digest,)).fetchone()[0])
+            with path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    if existing_data[offset:offset + len(chunk)] != chunk:
+                        raise ValueError("source blob store hash collision")
+                    actual.update(chunk)
+                    offset += len(chunk)
+        if offset != expected or actual.hexdigest() != digest:
+            raise ValueError("source blob content changed while storing")
         return digest
-    project.execute(
-        "INSERT INTO source_blobs(sha256, data, size_bytes, created_at) "
-        "VALUES (?, zeroblob(?), ?, ?)",
-        (digest, expected, expected, utcnow()))
-    row = project.query_one(
-        "SELECT rowid FROM source_blobs WHERE sha256 = ?", (digest,))
     if hasattr(project.conn, "blobopen"):
+        project.execute(
+            "INSERT INTO source_blobs(sha256, data, size_bytes, created_at) "
+            "VALUES (?, zeroblob(?), ?, ?)",
+            (digest, expected, expected, utcnow()))
+        row = project.query_one(
+            "SELECT rowid FROM source_blobs WHERE sha256 = ?", (digest,))
+        actual = hashlib.sha256()
+        offset = 0
         try:
             with project.conn.blobopen(
                     "source_blobs", "data", int(row["rowid"]),
                     readonly=False) as blob:
                 with path.open("rb") as handle:
-                    offset = 0
                     while True:
                         chunk = handle.read(1024 * 1024)
                         if not chunk:
                             break
                         blob[offset:offset + len(chunk)] = chunk
+                        actual.update(chunk)
                         offset += len(chunk)
-            if offset != expected:
-                raise ValueError("source blob size changed while streaming")
+            if offset != expected or actual.hexdigest() != digest:
+                raise ValueError("source blob content changed while storing")
         except Exception:
             # The surrounding legacy import transaction rolls back the row;
             # if called standalone, remove the incomplete row explicitly.
@@ -269,14 +284,16 @@ def store_blob_path(project: Project, path: Path, *, sha256: str,
                 pass
             raise
     else:
+        # Python 3.10 lacks Connection.blobopen; the per-object media limit
+        # bounds this fallback allocation and we still verify the exact
+        # stream length and digest before accepting the row.
         data = path.read_bytes()
-        if len(data) != expected:
-            raise ValueError("source blob size changed while streaming")
+        if len(data) != expected or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("source blob content changed while storing")
         project.execute(
-            "UPDATE source_blobs SET data = ? WHERE sha256 = ?",
-            (data, digest))
+            "INSERT INTO source_blobs(sha256, data, size_bytes, created_at) "
+            "VALUES (?,?,?,?)", (digest, data, expected, utcnow()))
     return digest
-
 
 def _journal_blob_refs(project: Project) -> set[str]:
     """Actual ``sources.blob_sha256`` values held in undo/redo snapshots."""
@@ -332,7 +349,10 @@ def find_duplicates(project: Project, parent_id: str | None,
            WHERE i.type = 'source' ORDER BY i.rowid""")
     for row in rows:
         row_name = unicodedata.normalize("NFC", row["name"] or "")
-        row_sha = row["sha256"] or row["blob_sha256"]
+        # Original-file comparisons must prefer the binary blob digest; a
+        # legacy media source keeps the extracted plain-text digest in
+        # ``sha256`` while ``blob_sha256`` fingerprints the preserved bytes.
+        row_sha = row["blob_sha256"] or row["sha256"]
         same_parent = (row["parent_id"] or None) == (parent_id or None)
         matches_sha = bool(sha256 and row_sha == sha256)
         if matches_sha and same_parent and norm_name is not None \

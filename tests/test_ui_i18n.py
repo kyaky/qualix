@@ -101,11 +101,23 @@ def test_every_referenced_key_exists_in_both_catalogs():
     en = _catalog("en")
     zh = _catalog("zh-CN")
     keys: set[str] = set()
-    for path in sorted((ROOT / "frontend" / "src").glob("*.tsx")):
+    for path in sorted((ROOT / "frontend" / "src").rglob("*.tsx")):
         text = path.read_text(encoding="utf-8")
         keys.update(re.findall(r'\bt\("([a-zA-Z0-9_.]+)"', text))
-    classic = ROOT / "src" / "qualix" / "web" / "static" / "app.js"
-    keys.update(re.findall(r'\bT\("([a-zA-Z0-9_.]+)"', classic.read_text(encoding="utf-8")))
+    static = ROOT / "src" / "qualix" / "web" / "static"
+    keys.update(re.findall(
+        r'\bT\("([a-zA-Z0-9_.]+)"',
+        (static / "app.js").read_text(encoding="utf-8")))
+    keys.update(re.findall(
+        r'data-i18n(?:-placeholder|-title|-aria-label)?="([a-zA-Z0-9_.]+)"',
+        (static / "index.html").read_text(encoding="utf-8")))
+    keys.update(re.findall(
+        r'data-i18n(?:-placeholder|-title|-aria-label)?="([a-zA-Z0-9_.]+)"',
+        (static / "i18n.js").read_text(encoding="utf-8")))
+    rust = (ROOT / "desktop" / "src-tauri" / "src" / "main.rs").read_text(
+        encoding="utf-8")
+    keys.update(re.findall(r'menu_text(?:_for)?\([^,]+,\s*"([a-zA-Z0-9_.]+)"', rust))
+    keys.update(re.findall(r'\btext\("([a-zA-Z0-9_.]+)"', rust))
     missing_en = sorted(k for k in keys if k not in en)
     missing_zh = sorted(k for k in keys if k not in zh)
     assert not missing_en, f"missing from en: {missing_en}"
@@ -124,6 +136,10 @@ def test_shared_catalog_consumers_are_wired():
     assert "/api/v1/preferences/ui" in adapter
     main_tsx = (ROOT / "frontend" / "src" / "main.tsx").read_text(encoding="utf-8")
     assert "I18nProvider" in main_tsx
+    modal = (ROOT / "frontend" / "src" / "components" / "Modal.tsx").read_text(
+        encoding="utf-8")
+    assert "useI18n" in modal and 't("modal.close")' in modal
+    assert 'id="status-left" data-i18n' not in html
     app_tsx = (ROOT / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
     assert "useI18n" in app_tsx and "app.language" in app_tsx
     rust = (ROOT / "desktop" / "src-tauri" / "src" / "main.rs").read_text(

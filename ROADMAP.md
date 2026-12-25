@@ -14,7 +14,7 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
 - **Privacy & consent** - consent registry, purpose-scoped AI consent, withdrawal purge + tombstone + vacuum, PII masking/pseudonyms, privacy revision fences.
 - **AI foundation** - offline fake provider, OpenAI-compatible providers (local/BYOK), grounded suggestions, human confirmation, autonomy policy/lock, provider preview + one-way consent tokens, prompt library + chat, AI-use statement, MCP server (read + opt-in write tools).
 - **Interchange** - REFI-QDA QDPX export/import with XSD validation, extension v2 and loss report v2; QDC codebook exchange.
-- **Native Windows NVivo import** - `.nvp` via temporary copy + SQL Server LocalDB bridge → `.qlx`; verified against one official NVivo R14.23.0 sample (6,318 of 17,465 reference rows imported; the rest reported as skipped, predominantly Type 14); desktop Open Project auto-conversion. `.nvp15` shares the path but is not separately verified.
+- **Native Windows NVivo import** - `.nvp` via temporary copy + SQL Server LocalDB bridge → `.qlx`; verified against two official NVivo samples: Top High School Alumnae Survey (R14.23.0: 6,318 of 17,465 reference rows imported; the rest reported as skipped, predominantly Type 14) and Wellbeing OWN Phase1 (NVivo 20.0.0.2: 14 embedded PDFs extracted; two non-embedded videos reported as `missing_content`); desktop Open Project auto-conversion with a summary dialog. `.nvp15` shares the path but is not separately verified.
 - **React workbench + Tauri desktop shell** - Windows release build; file/project switching, native menus, branded **Qualix** UI.
 - **Performance** - codebook/coding indexes, bulk merge, virtualised tables/trees, memoized source highlights, benchmark script.
 

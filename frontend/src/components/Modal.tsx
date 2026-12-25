@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useI18n } from "../i18n";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
@@ -57,6 +58,7 @@ export function Modal({
   panelClassName,
   describedBy,
 }: ModalProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
   const instanceId = useId();
@@ -136,7 +138,7 @@ export function Modal({
             <h2 id={titleId}>{title}</h2>
             {subtitle && <p className="muted small">{subtitle}</p>}
           </div>
-          <button type="button" className="icon-btn" aria-label="Close dialog" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label={t("modal.close")} onClick={onClose}>
             ×
           </button>
         </div>
@@ -165,13 +167,14 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   message,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel,
+  cancelLabel,
   danger = false,
   busy = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   return (
     <Modal
@@ -185,7 +188,7 @@ export function ConfirmDialog({
         <div className="confirm-message">{message}</div>
         <div className="modal-actions">
           <button ref={cancelRef} type="button" className="btn ghost" disabled={busy} onClick={onCancel}>
-            {cancelLabel}
+            {cancelLabel ?? t("modal.cancel")}
           </button>
           <button
             type="button"
@@ -193,7 +196,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("modal.confirm")}
           </button>
         </div>
       </div>
@@ -218,11 +221,12 @@ export function PromptDialog({
   label,
   initialValue = "",
   placeholder,
-  submitLabel = "Save",
+  submitLabel,
   busy = false,
   onSubmit,
   onCancel,
 }: PromptDialogProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const inputId = useId();
@@ -251,10 +255,10 @@ export function PromptDialog({
         </label>
         <div className="modal-actions">
           <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>
-            Cancel
+            {t("modal.cancel")}
           </button>
           <button type="submit" className="btn primary" disabled={busy}>
-            {submitLabel}
+            {submitLabel ?? t("modal.save")}
           </button>
         </div>
       </form>

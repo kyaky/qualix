@@ -284,12 +284,50 @@ def delete_set(project: Project, set_id: str) -> bool:
     return True
 
 
+_SUPPORTED_DYNAMIC_TYPES = {"code", "source", "all_sources", "all_cases",
+                            "all_codes", "attribute", "attr"}
+
+
+def dynamic_support(criteria: Any) -> tuple[bool, str | None]:
+    """Whether a dynamic set definition can be evaluated safely.
+
+    Imported legacy sets keep opaque native criteria; they must never look
+    like a legitimately empty set.
+    """
+    if not isinstance(criteria, dict) or not criteria:
+        return False, "criteria_missing"
+    if "legacy_criteria_xml" in criteria:
+        return False, "legacy_criteria_unsupported"
+    if "attr" in criteria:
+        attr = criteria.get("attr")
+        if isinstance(attr, dict) and attr.get("attribute_id"):
+            return True, None
+        return False, "unsupported_criteria"
+    kind = criteria.get("type")
+    if kind in ("attribute", "attr"):
+        if isinstance(criteria.get("attribute_id"), str) \
+                and criteria.get("attribute_id").strip():
+            return True, None
+        return False, "unsupported_criteria"
+    if kind in _SUPPORTED_DYNAMIC_TYPES:
+        return True, None
+    return False, "unsupported_criteria"
+
+
+def _require_executable_dynamic(criteria: Any) -> None:
+    executable, reason = dynamic_support(criteria)
+    if not executable:
+        raise ValueError(
+            "dynamic set is not executable: " + (reason or "unsupported_criteria"))
+
+
 def member_ids(project: Project, set_id: str) -> list[str]:
     """Efficient id-only member list (static or evaluated dynamic)."""
     s = get(project, set_id)
     if s is None:
         return []
     if s["kind"] == "dynamic":
+        _require_executable_dynamic(s["criteria"])
         return [m["item_id"] for m in _eval_dynamic(project, s["criteria"])
                 if m.get("item_id")]
     return [r["item_id"] for r in project.query(
@@ -305,10 +343,26 @@ def public_set(project: Project, row: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         d["criteria"] = {}
     sid = d.get("item_id")
-    try:
-        d["count"] = len(members(project, sid)) if sid else 0
-    except KeyError:
-        d["count"] = 0
+    if d.get("kind") == "dynamic":
+        executable, reason = dynamic_support(d["criteria"])
+        d["executable"] = executable
+        d["execution_reason"] = None if executable else reason
+        if not executable:
+            d["count"] = None
+        else:
+            try:
+                d["count"] = len(members(project, sid)) if sid else 0
+            except (KeyError, ValueError):
+                d["executable"] = False
+                d["execution_reason"] = "evaluation_failed"
+                d["count"] = None
+    else:
+        d["executable"] = True
+        d["execution_reason"] = None
+        try:
+            d["count"] = len(members(project, sid)) if sid else 0
+        except KeyError:
+            d["count"] = 0
     d["system"] = False
     return d
 
@@ -350,6 +404,7 @@ def members(project: Project, set_id: str) -> list[dict[str, Any]]:
     if s is None:
         raise KeyError(f"set not found: {set_id}")
     if s["kind"] == "dynamic":
+        _require_executable_dynamic(s["criteria"])
         return _eval_dynamic(project, s["criteria"])
     rows = project.query(
         """SELECT sm.item_id, sm.ordinal, i.name, i.type, i.subtype, i.hierarchical_name
@@ -368,8 +423,7 @@ def _eval_dynamic(project: Project, criteria: dict[str, Any]) -> list[dict[str, 
       {"type": "source", "format": optional, "coded": bool}
       {"attr": {"attribute_id": ..., "value": ...}}
     """
-    if not criteria:
-        return []
+    _require_executable_dynamic(criteria)
     kind = criteria.get("type")
     if kind == "code":
         min_refs = int(criteria.get("min_references", 1))
@@ -443,4 +497,4 @@ def _eval_dynamic(project: Project, criteria: dict[str, Any]) -> list[dict[str, 
             (a.get("attribute_id"), a.get("value")),
         )
         return [dict(r) for r in rows]
-    return []
+    raise ValueError("unsupported dynamic set criteria")

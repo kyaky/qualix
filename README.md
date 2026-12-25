@@ -291,10 +291,10 @@ design, version notes, known gaps and macOS `.nvpx` gates.
 
 Completed and unfinished work is tracked in [`ROADMAP.md`](ROADMAP.md). Highlights of what is still open:
 
-- Complete native NVivo survey-dataset import (full dataset rows/columns, case-dataset row binding, cell-region references), typed attributes/options, linked/external media resolution and password-protected projects.
+- Native NVivo survey datasets, cell regions, typed attributes and embedded PDF/picture/audio/video extraction are implemented; linked/external media relinking, explicit select-domain options, password-protected projects and `.nvp15` validation remain open.
 - Type 14 result references stay skipped with exact loss reporting; the parity matrix discrepancy was traced to one post-matrix coding (historical matrices match 32/32; live counting is unchanged).
 - Executable mapping of imported NVivo queries/matrices/dynamic sets; event-log/users migration.
-- macOS `.nvpx` runtime gate (SQL Anywhere connect/extraction with a real populated Mac project), connection isolation and extraction timeouts, then a validated signed/notarized `.app`/`.dmg`.
+- macOS `.nvpx` runtime gate (SQL Anywhere connect/extraction with a real populated Mac project), extraction deadlines/connection isolation validation, then a signed/notarized `.app`/`.dmg`.
 - Native import UX in the workbench (preview, entity selection, progress, drag-and-drop/file associations).
 - External real-world QDPX fixtures and fuller QDC folder/set fidelity; streaming QDPX/large-dataset bridges; CI on Windows + macOS; release automation.
 

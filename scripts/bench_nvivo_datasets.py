@@ -194,7 +194,7 @@ def main() -> int:
             db_bytes = path.stat().st_size
             ok = proj.self_check()["ok"]
             imported = fingerprint()
-            from qualix.services import audit
+            from qualix.services import audit, items as items_svc
             t_undo = time.perf_counter()
             undo = audit.undo_last(proj)
             undo_seconds = time.perf_counter() - t_undo
@@ -203,6 +203,21 @@ def main() -> int:
             redo = audit.redo_last(proj)
             redo_seconds = time.perf_counter() - t_redo
             after_redo = fingerprint()
+            # Explicit dataset-anchor deletion (separate from import undo).
+            t_del = time.perf_counter()
+            items_svc.delete(proj, ANCHOR)
+            delete_seconds = time.perf_counter() - t_del
+            after_delete = fingerprint()
+            t_del_undo = time.perf_counter()
+            delete_undo = audit.undo_last(proj)
+            delete_undo_seconds = time.perf_counter() - t_del_undo
+            after_delete_undo = fingerprint()
+            t_del_redo = time.perf_counter()
+            delete_redo = audit.redo_last(proj)
+            delete_redo_seconds = time.perf_counter() - t_del_redo
+            after_delete_redo = fingerprint()
+            final_undo = audit.undo_last(proj)
+            after_final_undo = fingerprint()
             audit_ok = bool(audit.verify_chain(proj)["ok"])
             check_after = proj.self_check()["ok"]
         finally:
@@ -215,6 +230,9 @@ def main() -> int:
         "undo_seconds": round(undo_seconds, 3),
         "redo_seconds": round(redo_seconds, 3),
         "undo_redo_seconds": round(undo_seconds + redo_seconds, 3),
+        "delete_seconds": round(delete_seconds, 3),
+        "delete_undo_seconds": round(delete_undo_seconds, 3),
+        "delete_redo_seconds": round(delete_redo_seconds, 3),
         "sqlite_variable_limit": sqlite_limit,
         "payload_json_bytes": json_bytes,
         "journal_bytes": journal_bytes,
@@ -232,6 +250,17 @@ def main() -> int:
         "redo_ok": bool(redo and redo.get("redone")),
         "undo_matches_baseline": after_undo == baseline,
         "redo_matches_import": after_redo == imported,
+        "delete_ok": bool(
+            delete_seconds >= 0
+            and after_delete.get("dataset_rows") == 0
+            and after_delete.get("dataset_row_payloads") == 0
+            and after_delete.get("dataset_row_attributes") == 0),
+        "delete_undo_ok": bool(delete_undo and delete_undo.get("undone")),
+        "delete_redo_ok": bool(delete_redo and delete_redo.get("redone")),
+        "delete_undo_matches_import": after_delete_undo == imported,
+        "delete_redo_matches_deleted": after_delete_redo == after_delete,
+        "final_restore_matches_import": bool(final_undo and final_undo.get("undone"))
+            and after_final_undo == imported,
         "counts_match": imported.get("dataset_rows") == args.rows
             and imported.get("regions") == args.rows * args.codable
             and imported.get("coding_references") == args.refs
@@ -240,7 +269,12 @@ def main() -> int:
     print(json.dumps(out, indent=2, ensure_ascii=False))
     if not (out["self_check_ok"] and out["audit_chain_ok"] and out["undo_ok"]
             and out["redo_ok"] and out["undo_matches_baseline"]
-            and out["redo_matches_import"] and out["counts_match"]):
+            and out["redo_matches_import"] and out["delete_ok"]
+            and out["delete_undo_ok"] and out["delete_redo_ok"]
+            and out["delete_undo_matches_import"]
+            and out["delete_redo_matches_deleted"]
+            and out["final_restore_matches_import"]
+            and out["counts_match"]):
         return 1
     return 0
 

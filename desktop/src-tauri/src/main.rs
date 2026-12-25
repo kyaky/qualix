@@ -251,7 +251,56 @@ fn nvp_converted_target(source: &Path) -> PathBuf {
     candidate
 }
 
-fn import_nvp_project(backend: &Backend, src: &Path, source: &Path) -> Result<PathBuf, String> {
+fn truncate_utf8(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max_chars).collect();
+    out.push_str("...");
+    out
+}
+
+fn fill_template(template: &str, vars: &[(&str, String)]) -> String {
+    let mut out = template.to_string();
+    for (name, value) in vars {
+        out = out.replace(&format!("{{{name}}}"), value);
+    }
+    out
+}
+
+fn import_summary(locale: &str, stdout: &str, target: &Path) -> String {
+    let target_text = target.display().to_string();
+    let Ok(report) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
+        let template = menu_text_for(locale, "menu.importSummaryMinimal",
+            "Conversion complete.\nSaved as {target}");
+        return fill_template(&template, &[("target", target_text)]);
+    };
+    let num = |value: Option<&serde_json::Value>| -> String {
+        value.and_then(|v| v.as_i64()).unwrap_or(0).to_string()
+    };
+    let compat = report.get("compatibility");
+    let status = compat.and_then(|v| v.get("status")).and_then(|v| v.as_str())
+        .unwrap_or("partial");
+    let metadata = compat.and_then(|v| v.get("metadata_only"));
+    let template = menu_text_for(locale, "menu.importSummaryBody",
+        "Imported {items} items, {sources} sources and {references} references.\nMedia originals extracted: {media_extracted}; skipped: {media_skipped}.\nMetadata-only queries: {queries}; matrices: {matrices}; dynamic sets: {dynamic_sets}.\nSkipped references: {skipped_references}.\nCompatibility: {status}.\nSaved as {target}");
+    fill_template(&template, &[
+        ("items", num(report.get("items"))),
+        ("sources", num(report.get("sources"))),
+        ("references", num(report.get("coding_references"))),
+        ("media_extracted", num(report.get("media_extracted"))),
+        ("media_skipped", num(report.get("media_skipped"))),
+        ("queries", num(metadata.and_then(|m| m.get("queries")))),
+        ("matrices", num(metadata.and_then(|m| m.get("matrices")))),
+        ("dynamic_sets", num(metadata.and_then(|m| m.get("dynamic_sets")))),
+        ("skipped_references", num(report.get("skipped_references"))),
+        ("status", status.to_string()),
+        ("target", target_text),
+    ])
+}
+
+fn import_nvp_project(backend: &Backend, src: &Path, source: &Path,
+                      locale: &str) -> Result<PathBuf, String> {
     // Format gating/experimental flags and runtime availability live in the
     // Python adapter, which returns actionable errors for .nvpx.
     let target = nvp_converted_target(source);
@@ -271,23 +320,31 @@ fn import_nvp_project(backend: &Backend, src: &Path, source: &Path) -> Result<Pa
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let detail = if !stderr.trim().is_empty() { stderr } else { stdout };
-        let detail = detail.trim();
-        let detail = if detail.len() > 700 { &detail[..700] } else { detail };
+        let detail = truncate_utf8(detail.trim(), 700);
         return Err(format!(
             "could not load NVivo project {}: {}",
             source.display(),
-            if detail.is_empty() { "import failed" } else { detail }
+            if detail.trim().is_empty() { "import failed".to_string() } else { detail }
         ));
     }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let summary = import_summary(locale, &stdout, &target);
+    let title = menu_text_for(locale, "menu.importSummaryTitle", "Conversion complete");
+    let _ = rfd::MessageDialog::new()
+        .set_title(&title)
+        .set_description(&summary)
+        .set_level(rfd::MessageLevel::Info)
+        .show();
     Ok(target)
 }
 
-fn prepare_project(backend: &Backend, src: &Path, project: &Path) -> Result<PathBuf, String> {
+fn prepare_project(backend: &Backend, src: &Path, project: &Path,
+                   locale: &str) -> Result<PathBuf, String> {
     if is_nvp_project(project) {
         if !project.is_file() {
             return Err(format!("NVivo project not found: {}", project.display()));
         }
-        return import_nvp_project(backend, src, project);
+        return import_nvp_project(backend, src, project, locale);
     }
     ensure_project(backend, src, project)?;
     Ok(project.to_path_buf())
@@ -544,7 +601,7 @@ fn switch_project(app: &AppHandle, project: PathBuf, create_if_missing: bool) ->
     let backend = shell.backend.clone();
     let src = shell.src.clone();
     let project = if is_nvp_project(&project) {
-        import_nvp_project(&backend, &src, &project)?
+        import_nvp_project(&backend, &src, &project, &ui_locale(app))?
     } else {
         ensure_project(&backend, &src, &project)?;
         project
@@ -671,7 +728,9 @@ fn main() {
                 None => Backend::Python { python: python_fallback.clone() },
             };
             let project = resolve_initial_project(&repo, app);
-            let project = prepare_project(&backend, &src, &project).map_err(boxed_error)?;
+            let locale = ui_locale(app.handle());
+            let project = prepare_project(&backend, &src, &project, &locale)
+                .map_err(boxed_error)?;
             let port = pick_port().map_err(boxed_error)?;
             let mut child = spawn_backend(&backend, &src, &project, port)
                 .map_err(boxed_error)?;

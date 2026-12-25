@@ -124,13 +124,18 @@ function setStatus(left, center) {
 
 function updateSummaryChrome() {
   const c = (S.summary || {}).counts || {};
-  const stats = `${c.sources ?? 0} sources · ${c.codes ?? 0} codes · ${c.coding_references ?? 0} coding refs`;
+  const stats = T("classic.summary.stats", {
+    sources: c.sources ?? 0, codes: c.codes ?? 0,
+    coding_refs: c.coding_references ?? 0,
+  });
   $("#title-stats").textContent = stats;
   $("#status-center").textContent = stats;
   const nf = $("#nav-footer");
   if (nf) {
-    nf.innerHTML = `Project: <strong>${esc((S.project || {}).title || "Untitled")}</strong><br>` +
-      `${c.sources ?? 0} sources · ${c.codes ?? 0} codes · ${c.cases ?? 0} cases`;
+    nf.innerHTML = `${esc(T("classic.summary.project"))}: <strong>${esc((S.project || {}).title || "Untitled")}</strong><br>` +
+      esc(T("classic.summary.navStats", {
+        sources: c.sources ?? 0, codes: c.codes ?? 0, cases: c.cases ?? 0,
+      }));
   }
   renderWelcomeStats();
 }
@@ -140,10 +145,14 @@ function renderWelcomeStats() {
   if (!box) return;
   const c = (S.summary || {}).counts || {};
   const rows = [
-    ["Sources", c.sources], ["Sources coded", c.sources_coded], ["Codes", c.codes],
-    ["Coding references", c.coding_references], ["Cases", c.cases],
-    ["Classifications", c.classifications], ["Framework matrices", c.framework_matrices],
-    ["Queries", c.queries],
+    [T("classic.stats.sources"), c.sources],
+    [T("classic.stats.sourcesCoded"), c.sources_coded],
+    [T("classic.stats.codes"), c.codes],
+    [T("classic.stats.codingReferences"), c.coding_references],
+    [T("classic.stats.cases"), c.cases],
+    [T("classic.stats.classifications"), c.classifications],
+    [T("classic.stats.frameworkMatrices"), c.framework_matrices],
+    [T("classic.stats.queries"), c.queries],
   ];
   box.innerHTML = rows.map(([k, v]) =>
     `<div class="ws-row"><span>${esc(k)}</span><strong>${v ?? 0}</strong></div>`).join("");
@@ -280,6 +289,13 @@ const RIBBON = {
   ],
 };
 
+function ribbonText(label) {
+  const slug = String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const key = "classic.ribbon.label." + slug;
+  const out = T(key);
+  return out === key ? label : out;
+}
+
 function renderRibbon(tab) {
   S.ribbonTab = tab;
   $$(".ribbon-tab").forEach((b) => b.classList.toggle("active", b.dataset.ribbon === tab));
@@ -289,12 +305,12 @@ function renderRibbon(tab) {
     <div class="ribbon-group">
       <div class="ribbon-group-items">
         ${g.items.map((it) => `
-          <button class="ribbon-btn" data-action="${esc(it.action)}" title="${esc(it.label)}">
+          <button class="ribbon-btn" data-action="${esc(it.action)}" title="${esc(ribbonText(it.label))}">
             <span class="ribbon-btn-glyph">${esc(it.glyph)}</span>
-            <span class="ribbon-btn-label">${esc(it.label)}</span>
+            <span class="ribbon-btn-label">${esc(ribbonText(it.label))}</span>
           </button>`).join("")}
       </div>
-      <div class="ribbon-group-label">${esc(g.label)}</div>
+      <div class="ribbon-group-label">${esc(ribbonText(g.label))}</div>
     </div>`).join("");
   $$(".ribbon-btn", panel).forEach((b) => b.addEventListener("click", () => ribbonAction(b.dataset.action)));
 }
@@ -2061,13 +2077,13 @@ async function cancelAIProviderRun() {
 async function aiDecision(id, kind) {
   const card = $$(".ai-card").find((el) => el.dataset.id === id);
   const note = card ? (($(".ai-note", card) || {}).value || "").trim() : "";
-  setStatus(kind === "confirm" ? "Confirming AI suggestion…" : "Updating AI suggestion…");
+  setStatus(T(kind === "confirm" ? "classic.ai.confirming" : "classic.ai.updating"));
   try {
     await api(`/api/ai/suggestions/${encodeURIComponent(id)}/${kind}`, {
       method: "POST", body: { note },
     });
-    toast(kind === "confirm" ? "Confirmed — coding reference created"
-      : kind === "reject" ? "Suggestion rejected" : "Suggestion disputed");
+    toast(T(kind === "confirm" ? "classic.ai.confirmedCreated"
+      : kind === "reject" ? "classic.ai.rejected" : "classic.ai.disputed"));
   } catch (e) {
     toast(e.message, 4200);
   } finally {
@@ -2167,7 +2183,7 @@ async function init() {
   if (coderVisible) coderVisible.addEventListener("change", async (e) => {
     try {
       S.aiCoder = await api("/api/ai/coder", { method: "PATCH", body: { visible: e.target.checked } });
-      toast(e.target.checked ? "AI coder shown in coding lists" : "AI coder hidden from default coding lists");
+      toast(T(e.target.checked ? "classic.ai.coderShown" : "classic.ai.coderHidden"));
       if (S.activeCode) openCode(S.activeCode.id);
       if (S.activeSource) openSource(S.activeSource.item_id);
     } catch (err) { e.target.checked = !e.target.checked; toast(err.message); }
@@ -2187,7 +2203,7 @@ async function init() {
     const form = $("#ai-provider-form");
     const collapsed = form.classList.toggle("collapsed");
     const toggle = $("#ai-provider-toggle");
-    toggle.textContent = collapsed ? "▸ Provider run" : "▾ Provider run";
+    toggle.textContent = T(collapsed ? "classic.ai.providerRunCollapsed" : "classic.ai.providerRunExpanded");
     toggle.setAttribute("aria-expanded", String(!collapsed));
     if (!collapsed) {
       syncAIProviderKindDefaults();
@@ -2213,7 +2229,7 @@ async function init() {
       S.aiSettings = await api("/api/ai/settings", {
         method: "POST", body: { enabled: e.target.checked },
       });
-      toast(S.aiSettings.enabled ? "Project AI enabled" : "Project AI disabled");
+      toast(T(S.aiSettings.enabled ? "classic.ai.projectEnabled" : "classic.ai.projectDisabled"));
     } catch (err) {
       e.target.checked = !e.target.checked;
       toast(err.message);
@@ -2225,9 +2241,11 @@ async function init() {
 
 window.addEventListener("qualix:locale", () => {
   const left = $("#status-left");
-  if (left && left.textContent === "classic.common.ready") {
+  if (left && ["Ready", "就绪", "classic.common.ready"].includes(left.textContent)) {
     left.textContent = T("classic.common.ready");
   }
+  if (typeof renderRibbon === "function" && S.ribbonTab) renderRibbon(S.ribbonTab);
+  if (typeof updateSummaryChrome === "function" && S.summary) updateSummaryChrome();
 });
 
 window.addEventListener("DOMContentLoaded", init);

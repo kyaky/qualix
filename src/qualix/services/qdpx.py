@@ -112,6 +112,100 @@ def _normalize_archive_path(path: str) -> str:
     return p.lstrip("/")
 
 
+_MEDIA_CONTAINER_SUFFIX = {
+    "pdf": ".pdf",
+    "jpeg": ".jpg", "png": ".png", "gif": ".gif", "bmp": ".bmp",
+    "tiff": ".tif", "webp": ".webp",
+    "mp3": ".mp3", "wav": ".wav", "ogg": ".ogg", "flac": ".flac",
+    "m4a": ".m4a",
+    "mp4": ".mp4", "webm": ".webm", "avi": ".avi", "ogv": ".ogv",
+    "mov": ".mov", "mpeg": ".mpeg", "flv": ".flv",
+}
+
+
+def _sniff_media_container(fmt: str, head: bytes) -> str | None:
+    h = head[:32]
+    if fmt == SourceFormat.PDF:
+        return "pdf" if h.startswith(b"%PDF-") else None
+    if fmt == SourceFormat.PICTURE:
+        if h.startswith(b"\xff\xd8\xff"):
+            return "jpeg"
+        if h.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "png"
+        if h.startswith(b"GIF87a") or h.startswith(b"GIF89a"):
+            return "gif"
+        if h.startswith(b"BM"):
+            return "bmp"
+        if h.startswith(b"II*\x00") or h.startswith(b"MM\x00*"):
+            return "tiff"
+        if h.startswith(b"RIFF") and h[8:12] == b"WEBP":
+            return "webp"
+        return None
+    if fmt == SourceFormat.AUDIO:
+        if h.startswith(b"ID3") or h[:2] in (
+                b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+            return "mp3"
+        if h.startswith(b"RIFF") and h[8:12] == b"WAVE":
+            return "wav"
+        if h.startswith(b"OggS"):
+            return "ogg"
+        if h.startswith(b"fLaC"):
+            return "flac"
+        if h[4:8] == b"ftyp":
+            return "m4a"
+        return None
+    if fmt == SourceFormat.VIDEO:
+        if h.startswith(b"\x1aE\xdf\xa3"):
+            return "webm"
+        if h.startswith(b"RIFF") and h[8:12] == b"AVI ":
+            return "avi"
+        if h.startswith(b"OggS"):
+            return "ogv"
+        if h[4:8] == b"ftyp":
+            return "mp4"
+        if h[4:8] in (b"moov", b"mdat", b"wide"):
+            return "mov"
+        if h.startswith(b"\x00\x00\x01\xba"):
+            return "mpeg"
+        if h.startswith(b"FLV\x01"):
+            return "flv"
+        return None
+    return None
+
+
+def _qdpx_asset_extension(fmt: str, content: bytes, meta: dict[str, Any],
+                          filename: str | None) -> tuple[str, str | None]:
+    """Return (suffix, validated container) for an exported source asset.
+
+    Media/PDF suffixes come from the actual bytes, then validated import
+    metadata.  A filename alone is never used to invent a media type; unknown
+    containers stay explicit as ``.bin`` with a loss-report entry.
+    """
+    media_fmts = {SourceFormat.PDF, SourceFormat.PICTURE,
+                  SourceFormat.AUDIO, SourceFormat.VIDEO}
+    if fmt in media_fmts:
+        container = _sniff_media_container(fmt, bytes(content[:32]))
+        if container is None and isinstance(meta, dict):
+            media = meta.get("media")
+            if isinstance(media, dict):
+                cand = media.get("container")
+                if isinstance(cand, str) and cand in _MEDIA_CONTAINER_SUFFIX:
+                    container = cand
+        if container and container in _MEDIA_CONTAINER_SUFFIX:
+            return _MEDIA_CONTAINER_SUFFIX[container], container
+        return ".bin", None
+    suffix = Path(filename).suffix.lower() if filename else ""
+    if suffix:
+        return suffix, None
+    suffix = {
+        SourceFormat.PDF: ".pdf", SourceFormat.PICTURE: ".png",
+        SourceFormat.AUDIO: ".mp3", SourceFormat.VIDEO: ".mp4",
+        SourceFormat.DOCX: ".docx", SourceFormat.HTML: ".html",
+        SourceFormat.DATASET: ".csv", SourceFormat.MARKDOWN: ".md",
+    }.get(fmt, ".bin")
+    return suffix, None
+
+
 def export_loss_report(project: Project, *, redaction: str = "none",
                        extension: bool = True) -> dict[str, Any]:
     """Describe project data the QDPX export does not carry in standard QDA-XML.
@@ -802,6 +896,7 @@ def export_qdpx(project: Project, path: str | Path, *,
            WHERE i.type = 'source' ORDER BY i.hierarchical_name""")
     archive_files: dict[str, bytes] = {}
     manifest_files: list[dict[str, Any]] = []
+    unknown_media_containers = 0
     standard_ref_ids: set[str] = set()
     remapped_by_ref: dict[str, tuple[int, int]] = {}
     remapped_by_link: dict[str, tuple[int, int]] = {}
@@ -1076,24 +1171,24 @@ def export_qdpx(project: Project, path: str | Path, *,
                 s["description"] = M(s["description"])
             if content is not None and direct:
                 raw = bytes(content)
-                suffix = Path(filename).suffix if filename else ""
-                if not suffix:
-                    suffix = {
-                        SourceFormat.PDF: ".pdf", SourceFormat.PICTURE: ".png",
-                        SourceFormat.AUDIO: ".mp3", SourceFormat.VIDEO: ".mp4",
-                        SourceFormat.DOCX: ".docx", SourceFormat.HTML: ".html",
-                        SourceFormat.DATASET: ".csv", SourceFormat.MARKDOWN: ".md",
-                    }.get(fmt, ".bin")
+                suffix, container = _qdpx_asset_extension(fmt, raw, meta, filename)
+                if container is None and fmt in (
+                        SourceFormat.PDF, SourceFormat.PICTURE,
+                        SourceFormat.AUDIO, SourceFormat.VIDEO):
+                    unknown_media_containers += 1
                 asset_path = f"Sources/files/{s['item_id']}{suffix.lower()}"
                 archive_files[asset_path] = raw
-                manifest_files.append({
+                manifest_entry = {
                     "source_id": s["item_id"],
                     "format": fmt,
                     "filename": filename or f"{s['name']}{suffix}",
                     "path": asset_path,
                     "sha256": hashlib.sha256(raw).hexdigest(),
                     "size": len(raw),
-                })
+                }
+                if container:
+                    manifest_entry["container"] = container
+                manifest_files.append(manifest_entry)
 
             if fmt == SourceFormat.PDF:
                 el = ET.SubElement(sources_el, _q("PDFSource"), _source_attrs(s, asset_path))
@@ -1311,6 +1406,15 @@ def export_qdpx(project: Project, path: str | Path, *,
 
     report = export_loss_report(
         project, redaction=redaction, extension=True)
+    if unknown_media_containers:
+        report["items"].append({
+            "entity": "source_media_container",
+            "count": int(unknown_media_containers),
+            "reason": "unknown_container",
+            "disposition": "not_representable",
+        })
+        report["total_count"] = sum(x["count"] for x in report["items"])
+        report["loss_total"] = report["total_count"]
     report_bytes = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
 
     ET.register_namespace("", QDA_NS)

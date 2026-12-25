@@ -10,6 +10,7 @@
   var catalogs = Object.create(null);
   var cache = Object.create(null);
   var pending = Object.create(null);
+  var changeSeq = 0;
 
   function isLocale(value) {
     return typeof value === "string" && SUPPORTED.indexOf(value) !== -1;
@@ -98,6 +99,7 @@
 
   function setLocale(next, persist) {
     if (!isLocale(next)) return Promise.resolve(locale);
+    changeSeq += 1;
     locale = next;
     document.documentElement.lang = locale;
     try { window.localStorage.setItem(STORAGE_KEY, locale); } catch (err) { /* ignore */ }
@@ -147,9 +149,11 @@
       apply(document);
       syncSelect();
       try {
+        var seqAtStart = changeSeq;
         fetch("/api/v1/preferences/ui", { headers: { "Accept": "application/json" } })
           .then(function (res) { return res.ok ? res.json() : null; })
           .then(function (prefs) {
+            if (seqAtStart !== changeSeq) return null;
             if (prefs && isLocale(prefs.locale) && prefs.locale !== locale) {
               return setLocale(prefs.locale, false);
             }

@@ -986,8 +986,9 @@ def import_nvivo_cmd(
 ):
     """Load a native NVivo Windows project (.nvp) into this qualix project.
 
-    The .nvp file is never modified: a temporary copy is attached read-only
-    via a temporary SQL Server LocalDB database name and dropped afterwards.
+    The .nvp file is never modified or attached in place: a temporary copy is
+    attached via a temporary SQL Server LocalDB database name
+    (FOR ATTACH_REBUILD_LOG) and dropped afterwards.
     Requires Windows with SQL Server LocalDB (installed by NVivo) and
     PowerShell; Mac .nvpx projects use SQL Anywhere and are not supported by
     this loader (export QDPX/QDC instead).
