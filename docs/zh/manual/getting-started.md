@@ -12,7 +12,7 @@
 | Rust + Tauri + PyInstaller | 当前稳定版 | 仅用于桌面构建 |
 | SQL Server LocalDB + PowerShell | Windows，随 NVivo / SQL Server Express LocalDB 安装 | 仅用于原生 `.nvp` 导入 |
 
-Windows x64 桌面安装程序（`.exe` / `.msi`）发布在 GitHub 的 **Releases** 页面上；它们目前**未签名**，因此 SmartScreen 可能会发出警告。macOS 桌面打包作为一条构建路径存在，但尚未验证。
+Windows x64 桌面安装程序（`.exe` / `.msi`）和便携版 zip 发布在 GitHub 的 **Releases** 页面上；它们目前**未签名**，SmartScreen 可能提示"Windows 已保护你的电脑"；请先用 `SHA256SUMS.txt` 校验下载文件（PowerShell 中运行 `Get-FileHash <file> -Algorithm SHA256`），确认后再选择"更多信息"→"仍要运行"。维护者签名步骤见 `desktop/README.md`。macOS 桌面打包作为一条构建路径存在，但尚未验证。
 
 ## 2. 安装
 

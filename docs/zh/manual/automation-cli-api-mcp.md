@@ -84,3 +84,19 @@ MCP 读取会遵守隐私规则（知情同意状态可见；已撤回的内容�
 - `QUALIX_PROJECT=path\to\study.qlx Qualix.exe`（或将该路径作为第一个参数传入）可打开指定项目；`.nvp` 路径会自动转换。
 - `QUALIX_PORT`、`QUALIX_SIDECAR`、`QUALIX_PYTHON`、`QUALIX_SRC` 可覆盖后端解析逻辑（参见[快速开始](getting-started.md#7-环境变量)）。
 - 窗口菜单对应 CLI 生命周期（Open/New/Recent）；关闭窗口会终止引擎进程树。
+
+## 手动性能验证流程
+
+修改导入、journal、快照或编码簿热路径前，请在隔离的临时目录运行规模检查：
+
+```bash
+# 原生数据集导入、撤销与重做（1 万行、10 万引用）
+PYTHONPATH=src python scripts/bench_nvivo_datasets.py \
+  --rows 10000 --columns 25 --codable 6 --refs 100000 --json
+
+# 编码簿树、摘要、合并与拆分热路径
+PYTHONPATH=src python scripts/bench_codebook.py \
+  --codes 2000 --refs 100000 --json
+```
+
+`bench_nvivo_datasets.py` 只有在导入、自检、审计链、撤销、重做和指纹比对全部通过时才返回 0；输出包含各阶段耗时、JSON/journal/数据库大小、SQLite 变量上限与 tracemalloc 峰值内存。请在 PR 或发布验证记录中附上命令、机器、commit 与 JSON 结果。阈值应以固定样本为准：仅在实测回退或超过临时预算时再优化。

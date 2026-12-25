@@ -12,9 +12,13 @@
 | Rust + Tauri + PyInstaller | current stable | Desktop build only |
 | SQL Server LocalDB + PowerShell | Windows, ships with NVivo / SQL Server Express LocalDB | Native `.nvp` import only |
 
-Windows x64 desktop installers (`.exe` / `.msi`) are published on the GitHub
-**Releases** page; they are currently **unsigned**, so SmartScreen may warn.
-macOS desktop packaging exists as a build path but is not yet validated.
+Windows x64 desktop installers (`.exe` / `.msi`) and the portable zip are
+published on the GitHub **Releases** page. They are currently **unsigned**, so
+SmartScreen may show "Windows protected your PC"; choose "More info" then "Run
+anyway" only after checking the download against `SHA256SUMS.txt`
+(`Get-FileHash <file> -Algorithm SHA256` in PowerShell). Maintainer signing
+steps are documented in `desktop/README.md`. macOS desktop packaging exists as
+a build path but is not yet validated.
 
 ## 2. Install
 

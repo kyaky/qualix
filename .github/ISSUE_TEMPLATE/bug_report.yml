@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a reproducible defect in Qualix.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Remove private research data, names, paths and credentials from logs and screenshots before posting.
+  - type: input
+    id: version
+    attributes:
+      label: Qualix version
+      description: Output of the About dialog or `GET /api/v1/version`.
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - React workbench (/app)
+        - Classic workspace
+        - Desktop shell (Windows)
+        - Desktop shell (macOS)
+        - CLI
+        - HTTP API or MCP
+        - Native format import (.nvp/.nvpx/.qdpx)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11 x64, macOS 15 Apple Silicon, Ubuntu 24.04"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest project or sample layout that triggers the defect.
+      placeholder: |
+        1. Open project ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and diagnostics
+      description: Include error text and `check` output when relevant. Never paste raw confidential project data.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues first.
+          required: true
+        - label: I removed private data, credentials and personal paths from this report.
+          required: true

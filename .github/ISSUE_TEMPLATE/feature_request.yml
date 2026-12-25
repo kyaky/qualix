@@ -1,0 +1,47 @@
+name: Feature request
+description: Propose a focused improvement or format fidelity gap.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or gap
+      description: What workflow is blocked or incomplete today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the expected behavior and any compatibility constraints.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sources and import
+        - Native project formats
+        - Coding and codebook
+        - Cases, classifications and datasets
+        - Analysis, queries and reports
+        - Privacy, consent and audit
+        - AI assistance
+        - Desktop shell or packaging
+        - CLI, API or MCP
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and the roadmap first.
+          required: true

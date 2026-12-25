@@ -99,6 +99,34 @@ Useful environment variables:
 The shell logs `qualix desktop: engine ready …` and menu/switch events to stderr
 (inherit) for troubleshooting.
 
+## Windows trust warnings and code signing procedure
+
+Release binaries are currently **unsigned**. Windows SmartScreen may show
+"Windows protected your PC" when launching an installer or the portable exe.
+Users who trust the download can choose "More info" then "Run anyway", or verify
+the file first against `SHA256SUMS.txt` published with the release:
+
+```powershell
+Get-FileHash .\Qualix_0.1.1_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\qualix-0.1.1-windows-x64-portable.zip -Algorithm SHA256
+```
+
+Maintainers can sign a release with an Authenticode certificate:
+
+1. Install an OV or EV code-signing certificate in the Windows certificate store
+   and record its thumbprint.
+2. Rebuild `resources/qualix-engine.exe` first; sign the frozen sidecar and
+   `qualix-desktop.exe` with `signtool sign /sha1 <thumbprint> /tr
+   http://timestamp.digicert.com /td sha256 /fd sha256 <file>`.
+3. Rebuild or post-sign the NSIS and MSI packages with the same certificate.
+   Tauri can sign automatically when `bundle.windows.certificateThumbprint` and
+   `bundle.windows.timestampUrl` are configured for the release build.
+4. Verify every artifact with `signtool verify /pa /v <file>`, regenerate
+   `SHA256SUMS.txt`, and publish the signed files together.
+5. Keep the private key outside the repository and CI logs. macOS signing and
+   notarization use a separate Developer ID certificate and `notarytool` on a
+   macOS runner.
+
 ## Notes / next steps
 
 - Cross-platform icon set is generated under `src-tauri/icons/` (including `.icns`

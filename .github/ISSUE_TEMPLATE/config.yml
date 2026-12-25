@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: User manual
+    url: https://github.com/kyaky/qualix/tree/main/docs/manual
+    about: Setup, workflows, CLI and format compatibility notes.
+  - name: Security report
+    url: https://github.com/kyaky/qualix/security/advisories/new
+    about: Report vulnerabilities privately instead of opening a public issue.

@@ -104,3 +104,25 @@ turns the server off while keeping policy/tokens.
   backend resolution (see [Getting started](getting-started.md#7-environment-variables)).
 - The window menu mirrors the CLI lifecycle (Open/New/Recent); closing the
   window terminates the engine process tree.
+
+## Manual performance workflow
+
+Run scale checks in an isolated temporary directory before changing import,
+journal, snapshot or codebook hot paths:
+
+```bash
+# Native dataset import, undo and redo at 10k rows and 100k references
+PYTHONPATH=src python scripts/bench_nvivo_datasets.py \
+  --rows 10000 --columns 25 --codable 6 --refs 100000 --json
+
+# Codebook tree, summary, merge and split hot paths
+PYTHONPATH=src python scripts/bench_codebook.py \
+  --codes 2000 --refs 100000 --json
+```
+
+`bench_nvivo_datasets.py` exits non-zero unless import, self-check, audit chain,
+undo, redo and fingerprint comparisons all pass. It reports phase timings,
+JSON/journal/database sizes, SQLite variable limit and traced peak memory.
+Record the command, machine, commit and JSON output in the pull request or
+release verification notes. Keep thresholds fixture-driven: optimize when a
+measured run regresses or exceeds the provisional budget.
