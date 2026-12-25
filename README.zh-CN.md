@@ -85,6 +85,12 @@
 | **哈希链式审计**：每项操作均可筛选和导出<br>![审计](docs/screenshots/audit.png) | **REFI-QDA QDPX**：导入/导出并附带明确的损失报告<br>![QDPX 导入导出](docs/screenshots/qdpx.png) |
 | **矩阵与交叉表**：编码 × 属性，分析可保存、可重跑<br>![对比与矩阵](docs/screenshots/compare.png) | **搜索与已保存查询**：短语/任意/布尔模式，一键重跑<br>![搜索](docs/screenshots/search.png) |
 
+### 数据集网格
+
+原生调查数据集可在注重隐私的**数据集网格**中打开：服务端分页的行与列、codable/classifying 标记、单元格级 code/case 引用计数、结构化整列引用、按同意状态限制的脱敏预览，以及一键跳转到精确的受访者原文或 Coding 工作区。
+
+![数据集网格](docs/screenshots/dataset-grid.png)
+
 ## Qualix 与主流 QDA 产品的对比
 
 Qualix 不是任何产品的克隆，而是一个独立的、本地优先的工作台。下表将其与研究者通常评估的两大类工具进行对照：成熟的商业套件（如 NVivo、ATLAS.ti、MAXQDA、Dedoose）和轻量级开源工具（如 QualCoder、Taguette、LibreQDA）。产品能力会变化，请以各厂商当前文档为准。

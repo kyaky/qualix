@@ -24,6 +24,7 @@ import { visibleModalOpen } from "./modalOpen";
 interface Props {
   active: boolean;
   busy: boolean;
+  openRequest?: { sourceId: string; start: number; end: number; nonce: number } | null;
   refreshing?: boolean;
   refreshToken?: number;
   privacyRevision: number;
@@ -221,7 +222,7 @@ function errorText(e: unknown): string {
 }
 
 export default function CodingPanel({
-  active, busy, refreshing = false, refreshToken = 0,
+  active, busy, openRequest = null, refreshing = false, refreshToken = 0,
   privacyRevision, knownPrivacyRevision, privacyEpoch,
   refreshKey, run, onChanged, onPrivacyAdopted, onPrivacyInvalidated,
 }: Props) {
@@ -237,6 +238,7 @@ export default function CodingPanel({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [selectionStamp, setSelectionStamp] = useState<string | null>(null);
+  const pendingOpenRef = useRef<{ start: number; end: number } | null>(null);
   const readerTextRef = useRef<{ id: string; text: string } | null>(null);
   const [caretMode, setCaretMode] = useState(false);
   const [caret, setCaret] = useState<CaretState | null>(null);
@@ -475,6 +477,18 @@ export default function CodingPanel({
       if (generationRef.current !== startGen) return;
       detailStaleRef.current = false;
       setDetail(res);
+      const pendingOpen = pendingOpenRef.current;
+      if (pendingOpen) {
+        const fullText = res.source.plain_text || "";
+        const total = cpLength(fullText);
+        const s = Math.max(0, Math.min(total, pendingOpen.start));
+        const e = Math.max(s, Math.min(total, pendingOpen.end));
+        if (e > s) {
+          setSelection({ start: s, end: e, text: sliceCp(fullText, s, e) });
+          setSelectionStamp(new Date().toISOString());
+        }
+        pendingOpenRef.current = null;
+      }
       // A refresh may move/resize a reference while its Resize editor is
       // open; keep the draft aligned with the authoritative offsets so Save
       // never submits stale pre-refresh numbers.
@@ -518,7 +532,7 @@ export default function CodingPanel({
 
   useEffect(() => {
     if (!activeId || workspaceLoading) return;
-    if (!sources.some((s) => s.item_id === activeId)) {
+    if (sources.length > 0 && !sources.some((s) => s.item_id === activeId)) {
       setActiveId(null);
       setDetail(null);
       clearSensitive();
@@ -924,6 +938,28 @@ export default function CodingPanel({
     setRecodeChoice({});
     clearSelection();
   };
+
+  useEffect(() => {
+    if (!active || !openRequest) return;
+    pendingOpenRef.current = { start: openRequest.start, end: openRequest.end };
+    if (activeId !== openRequest.sourceId) {
+      openSource(openRequest.sourceId);
+      return;
+    }
+    if (detail) {
+      const fullText = detail.source.plain_text || "";
+      const total = cpLength(fullText);
+      const s = Math.max(0, Math.min(total, openRequest.start));
+      const e = Math.max(s, Math.min(total, openRequest.end));
+      if (e > s) {
+        setSelection({ start: s, end: e, text: sliceCp(fullText, s, e) });
+        setSelectionStamp(new Date().toISOString());
+      }
+      pendingOpenRef.current = null;
+    }
+    // Only react to a new open request (nonce) while the panel is active.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest?.nonce, active]);
 
   const uncodeReference = (ref: ReferenceRow) => {
     void run(async () => {

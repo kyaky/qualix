@@ -36,6 +36,7 @@ import CodebookPanel from "./CodebookPanel";
 import LogbookPanel from "./LogbookPanel";
 import PromptChatPanel from "./PromptChatPanel";
 import PrivacyPanel from "./PrivacyPanel";
+import DatasetPanel from "./DatasetPanel";
 import SurveyImportWizard from "./SurveyImportWizard";
 import { Modal, ConfirmDialog, PromptDialog } from "./components/Modal";
 import { visibleModalOpen } from "./modalOpen";
@@ -371,6 +372,10 @@ export default function App() {
   const [codes, setCodes] = useState<CodeRow[]>([]);
   const [memos, setMemos] = useState<MemoRow[]>([]);
   const [activeSource, setActiveSource] = useState<SourceDetail | null>(null);
+  const [codingOpenRequest, setCodingOpenRequest] = useState<{
+    sourceId: string; start: number; end: number; nonce: number;
+  } | null>(null);
+  const codingOpenSeq = useRef(0);
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [auditStats, setAuditStats] = useState<AuditStats | null>(null);
   const [auditFilters, setAuditFilters] = useState({ ...EMPTY_AUDIT_FILTERS });
@@ -991,6 +996,22 @@ export default function App() {
     await run(async () => {
       await loadSourceDetail(id, options);
     });
+  };
+
+  const openDatasetCell = (sourceId: string, regionId: string, lengthX: number) => {
+    void openSource(sourceId, {
+      origin: "sources", regionId,
+      focus: { start: 0, end: Math.max(0, lengthX) },
+    });
+  };
+
+  const openDatasetCellInCoding = (sourceId: string, start: number, end: number) => {
+    setCodingOpenRequest({ sourceId, start, end, nonce: ++codingOpenSeq.current });
+    setTab("coding");
+  };
+
+  const openDatasetCase = (_caseId: string) => {
+    setTab("cases");
   };
 
   const onSelectText = () => {
@@ -1922,6 +1943,7 @@ export default function App() {
           {project && (
             <div hidden={tab !== "coding"}>
               <CodingPanel active={tab === "coding"} busy={busy}
+                openRequest={codingOpenRequest}
                 refreshing={projectRefreshing} refreshToken={refreshToken}
                 onPrivacyInvalidated={() => {
                   setPrivacyEpoch((v) => v + 1);
@@ -2168,7 +2190,10 @@ export default function App() {
                 </div>
               </aside>
 
-              <section className="reader-pane">
+              <section
+                className={`reader-pane${(activeSource?.source.format === "dataset" || activeSource?.source.metadata?.dataset === true) ? " dataset-mode" : ""}`}
+                data-source-format={activeSource ? String(activeSource.source.format) : "none"}
+              >
                 {!activeSource ? (
                   <EmptyState
                     icon="book"
@@ -2229,6 +2254,17 @@ export default function App() {
                         </div>
                       </div>
                     </div>
+
+                    {(activeSource.source.format === "dataset" || activeSource.source.metadata?.dataset === true) && (
+                      <DatasetPanel
+                        sourceId={activeSource.source.item_id}
+                        privacyRevision={project?.privacy_revision ?? 0}
+                        refreshKey={refreshToken}
+                        onOpenResponse={openDatasetCell}
+                        onOpenInCoding={openDatasetCellInCoding}
+                        onOpenCase={openDatasetCase}
+                      />
+                    )}
 
                     <div className="code-bar card" ref={codeBarRef}>
                       <div className="code-bar-top">

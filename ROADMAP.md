@@ -33,7 +33,7 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
 ## 🚧 In progress / next priorities
 
 1. **Native NVivo fidelity**
-   - Explicit select-domain options policy, provenance for the derived attribute without a physical classifying column, and a dedicated dataset grid/navigation view (per-response sources now open as readable documents with cell highlights).
+   - Explicit select-domain options policy, provenance for the derived attribute without a physical classifying column, and remaining dataset-grid polish (inline editing and raw payload downloads are intentionally out of scope).
    - Scale baseline: a deterministic benchmark script for 10k rows x 25 columns / 100k references (current resource limits: 100k rows, 500 columns, bounded column ordinals/total cells).
    - Preserve original PDF/image/audio/video bytes in `source_blobs` (deferred until a real media-containing sample is available); event log/users/groups migration; password-protected projects.
    - Executable mapping for imported queries, matrices, dynamic sets, or explicit loss reporting.

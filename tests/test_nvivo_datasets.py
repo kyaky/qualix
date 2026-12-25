@@ -543,3 +543,111 @@ def test_dataset_validation_failures_unavailable_or_unbound(tmp_path):
     finally:
         p.close()
 
+def test_dataset_grid_privacy_states_pagination_and_withdrawal(tmp_path):
+    from qualix.services import datasets as datasets_svc, privacy
+    p = Project.create(tmp_path / "grid.qlx", "Grid")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        grid = datasets_svc.dataset_grid(p, anchor)
+        assert grid["supported"] is True
+        assert grid["layout"] == "per_response"
+        assert grid["total_rows"] == 2 and grid["has_more"] is False
+        cols = {c["ordinal"]: c for c in grid["columns"]}
+        assert cols[0]["is_identifier"] is True
+        assert cols[1]["role"] == "classifying"
+        assert cols[2]["role"] == "codable"
+        assert cols[2]["whole_column_refs"] == 1
+        assert "values_json" not in str(grid)
+        row0 = grid["rows"][0]
+        assert row0["row_index"] == 0 and row0["label"] == "Row 1"
+        assert row0["row_mode"] == "not_recorded"
+        assert row0["navigation_allowed"] is True
+        cells0 = {c["ordinal"]: c for c in row0["cells"]}
+        # Identifier and snapshot-derived classifying values are withheld
+        # without an active analysis consent; live codable evidence is shown.
+        assert cells0[0]["state"] == "restricted" and cells0[0]["display_value"] == ""
+        assert cells0[1]["state"] == "restricted" and cells0[1]["display_value"] == ""
+        assert cells0[2]["state"] == "value"
+        assert cells0[2]["display_value"] == "Great service"
+        assert cells0[2]["code_refs"] == 1 and cells0[2]["case_refs"] == 1
+        assert cells0[2]["navigation_allowed"] is True
+        assert cells0[2]["region_id"]
+
+        # Active analysis consent unlocks masked snapshot values.
+        resp0 = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 0")
+        privacy.create_consent(
+            p, participant_code="P01", participant_name="Alice Secret",
+            purposes=["analysis"], source_ids=[resp0])
+        grid = datasets_svc.dataset_grid(p, anchor)
+        row0 = grid["rows"][0]
+        assert row0["row_mode"] == "consented"
+        cells0 = {c["ordinal"]: c for c in row0["cells"]}
+        assert cells0[1]["state"] == "value" and cells0[1]["display_value"] == "5"
+        assert cells0[0]["state"] == "restricted"
+        # Pagination keeps stable row indices.
+        page = datasets_svc.dataset_grid(p, anchor, limit=1, offset=1)
+        assert page["total_rows"] == 2 and page["has_more"] is False
+        assert [r["row_index"] for r in page["rows"]] == [1]
+        assert datasets_svc.dataset_grid(p, anchor, limit=1, offset=0)["has_more"] is True
+        with pytest.raises(ValueError):
+            datasets_svc.dataset_grid(p, anchor, limit=500)
+
+        # Pending consent restricts values and disables navigation.
+        privacy.update_consent(p, privacy.list_consents(p)[0]["id"],
+                               status="pending")
+        grid = datasets_svc.dataset_grid(p, anchor)
+        row0 = grid["rows"][0]
+        assert row0["row_mode"] == "pending"
+        assert row0["navigation_allowed"] is False
+        assert row0["source_id"] is None and row0["case_id"] is None
+        assert all(c["state"] == "restricted" for c in row0["cells"])
+
+        # Withdrawal removes the row entirely.
+        privacy.withdraw_sources(p, [resp0], reason="withdraw")
+        grid = datasets_svc.dataset_grid(p, anchor)
+        assert grid["total_rows"] == 1
+        assert [r["row_index"] for r in grid["rows"]] == [1]
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+
+
+def test_dataset_grid_unsupported_layout(tmp_path):
+    from qualix.services import datasets as datasets_svc
+    p = Project.create(tmp_path / "grid-single.qlx", "Grid single")
+    try:
+        import_legacy_export(p, _payload())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        p.execute("UPDATE datasets SET layout = 'single' WHERE source_id = ?", (anchor,))
+        grid = datasets_svc.dataset_grid(p, anchor)
+        assert grid["supported"] is False and grid["layout"] == "single"
+        assert grid["rows"] == []
+    finally:
+        p.close()
+
+
+
+def test_dataset_grid_api_is_no_store_and_paginated(tmp_path):
+    from starlette.testclient import TestClient
+    from qualix.web.app import create_app
+    path = tmp_path / "grid-api.qlx"
+    p = Project.create(path, "Grid API")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+    finally:
+        p.close()
+    client = TestClient(create_app(path))
+    r = client.get(f"/api/v1/datasets/{anchor}/grid?limit=1&offset=0")
+    assert r.status_code == 200, r.text
+    assert r.headers.get("cache-control") == "no-store"
+    body = r.json()
+    assert body["supported"] is True and body["total_rows"] == 2
+    assert body["has_more"] is True and len(body["rows"]) == 1
+    assert body["privacy_revision"] == 0
+    assert "values_json" not in r.text
+    r2 = client.get(f"/api/datasets/{anchor}/grid?limit=1&offset=1")
+    assert r2.status_code == 200
+    assert [row["row_index"] for row in r2.json()["rows"]] == [1]
+    assert client.get(f"/api/v1/datasets/{anchor}/grid?limit=500").status_code == 400

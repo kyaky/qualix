@@ -63,7 +63,9 @@ withdrawal. QDPX projects cell selections onto response text (standard code
 and sentiment selections, extension-preserved case-target and whole-column
 references); the official sample round-trips all 6,318 references. Typed
 attributes map from native `DataType` codes and fall back to text when native
-sentinel values are present.
+sentinel values are present. Opening a dataset anchor in the Sources workspace
+shows the **dataset grid** (server-paginated rows/columns, masked previews,
+per-cell reference counts, cell-to-response navigation and Open in Coding).
 
 Known limits after import: explicit select-domain options are not created
 automatically, there is no dedicated dataset grid view yet (rows open as

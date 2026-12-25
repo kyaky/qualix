@@ -2184,6 +2184,21 @@ async def api_dataset_get(proj: Project, request: Request, app: WebApp):
 
 
 @_wrap
+async def api_dataset_grid(proj: Project, request: Request, app: WebApp):
+    source_id = request.path_params["source_id"]
+    try:
+        limit = int(request.query_params.get("limit", "50"))
+        offset = int(request.query_params.get("offset", "0"))
+    except ValueError as exc:
+        raise ValueError("limit and offset must be integers") from exc
+    with _read_snapshot(proj):
+        data = datasets_svc.dataset_grid(
+            proj, source_id, limit=limit, offset=offset)
+        data["privacy_revision"] = logbook_svc.privacy_revision(proj)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@_wrap
 async def api_source_get(proj: Project, request: Request, app: WebApp):
     sid = request.path_params["source_id"]
     with _read_snapshot(proj):
@@ -6163,6 +6178,8 @@ def create_app(project_path: str | Path) -> Starlette:
         Route("/api/imports/survey", api_survey_import, methods=["POST"]),
         Route("/api/datasets/{source_id}", api_dataset_get),
         Route("/api/datasets/{source_id}/columns", api_dataset_get),
+        Route("/api/datasets/{source_id}/grid", api_dataset_grid),
+        Route("/api/v1/datasets/{source_id}/grid", api_dataset_grid),
         Route("/api/matrices", api_matrices),
         Route("/api/matrices/{matrix_id}", api_matrix_get),
         Route("/api/matrices/{matrix_id}/cell", api_matrix_cell),

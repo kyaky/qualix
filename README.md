@@ -103,6 +103,15 @@ Reports) ships alongside the modern workbench:
 | **Hash-chained audit** - every action filterable and exportable<br>![Audit](docs/screenshots/audit.png) | **REFI-QDA QDPX** - import/export with an explicit loss report<br>![QDPX import export](docs/screenshots/qdpx.png) |
 | **Matrices & crosstabs** - codes × attributes with saved, re-runnable analyses<br>![Compare and matrices](docs/screenshots/compare.png) | **Search & saved queries** - phrase/any/boolean modes with one-click reruns<br>![Search](docs/screenshots/search.png) |
 
+### Dataset grid
+
+Native survey datasets open in a privacy-aware **dataset grid**: server-paginated rows and
+columns, codable/classifying badges, per-cell code and case reference counts, structural
+whole-column references, masked previews gated by consent state, and one-click jumps to the exact
+response passage or into the Coding workspace.
+
+![Dataset grid](docs/screenshots/dataset-grid.png)
+
 ## How Qualix compares to mainstream QDA products
 
 Qualix is not a clone of any product - it is an independent, local-first

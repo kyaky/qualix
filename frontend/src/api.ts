@@ -782,6 +782,53 @@ export interface ReferenceRow {
   ai_confirmed_by_name?: string;
 }
 
+export interface DatasetGridCell {
+  ordinal: number;
+  state: "value" | "empty" | "null" | "restricted" | "unavailable";
+  display_value: string;
+  truncated: boolean;
+  region_id?: string;
+  start_x?: number;
+  length_x?: number;
+  code_refs?: number;
+  case_refs?: number;
+  navigation_allowed?: boolean;
+}
+
+export interface DatasetGridColumn {
+  ordinal: number;
+  name: string;
+  display_name: string;
+  role: string;
+  data_type: string;
+  question_text: string;
+  is_identifier: boolean;
+  whole_column_refs: number;
+}
+
+export interface DatasetGridRow {
+  row_index: number;
+  label: string;
+  row_mode: string;
+  navigation_allowed: boolean;
+  source_id: string | null;
+  case_id: string | null;
+  cells: DatasetGridCell[];
+}
+
+export interface DatasetGrid {
+  source_id: string;
+  layout: string;
+  supported: boolean;
+  privacy_revision?: number;
+  columns: DatasetGridColumn[];
+  rows: DatasetGridRow[];
+  total_rows: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
 export interface CoderRow {
   id: string;
   name: string;
@@ -2121,6 +2168,10 @@ export const apiV1 = {
   dataset: (sourceId: string, limit = 100, offset = 0) =>
     api<Record<string, unknown>>(
       `/datasets/${encodeURIComponent(sourceId)}?limit=${limit}&offset=${offset}`,
+    ),
+  datasetGrid: (sourceId: string, limit = 50, offset = 0) =>
+    api<DatasetGrid>(
+      `/datasets/${encodeURIComponent(sourceId)}/grid?limit=${limit}&offset=${offset}`,
     ),
   logbook: (filters?: { search?: string; tag?: string; link?: string; kind?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams();

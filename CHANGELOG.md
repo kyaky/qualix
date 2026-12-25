@@ -45,6 +45,13 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 - Reader coordinate fixes: code-point bounds in Sources highlighting, projected
   tooltip offsets, focus boundary segmentation and region-scoped
   `selected_text` validation.
+- Dataset grid: `GET /api/v1/datasets/{source_id}/grid` privacy-aware projection
+  (Server `Cache-Control: no-store`, masked previews, identifier suppression,
+  consent-state restrictions, pagination, live region evidence, per-cell code
+  and case reference counts, whole-column reference counts) and the React
+  `DatasetPanel` (sticky headers, paging, cell -> focused response passage,
+  Open in Coding with the same selection, matched case links). Layouts other
+  than per_response show an explicit unsupported state.
 - Bilingual documentation: English remains canonical and a Simplified Chinese
   mirror is available at `docs/zh/` (README, native-format notes, user manual)
   with language switches on every page.
