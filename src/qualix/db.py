@@ -471,7 +471,7 @@ class Project:
             now = utcnow()
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES ('created_at', ?), ('modified_at', ?),"
-                " ('app_version', '0.1.0')",
+                " ('app_version', '0.1.1')",
                 (now, now),
             )
             settings = _default_settings()

@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### Added
 
 - Buy Me a Coffee support button in the README (header badge row + a short

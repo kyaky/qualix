@@ -40,8 +40,8 @@ Optional extras:
 
 ### Desktop (Windows)
 
-1. Install from the latest `Qualix_0.1.0_x64-setup.exe` (NSIS) or
-   `Qualix_0.1.0_x64_en-US.msi` release asset, or run the portable zip.
+1. Install from the latest `Qualix_0.1.1_x64-setup.exe` (NSIS) or
+   `Qualix_0.1.1_x64_en-US.msi` release asset, or run the portable zip.
 2. Launch **Qualix**. The shell starts the bundled engine on a free loopback
    port and opens the React workbench in a native 1440×900 window.
 3. First launch opens/creates a project in `Documents/qualix/study.qlx` unless

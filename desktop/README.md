@@ -74,8 +74,8 @@ npm run build     # sidecar + tauri build (release exe + NSIS/MSI installers)
 Outputs (Windows x64 verified):
 
 - `src-tauri/target/release/qualix-desktop.exe` (needs sibling `resources/qualix-engine.exe`);
-- `src-tauri/target/release/bundle/nsis/qualix_0.1.0_x64-setup.exe` (43.32 MiB);
-- `src-tauri/target/release/bundle/msi/qualix_0.1.0_x64_en-US.msi` (44.21 MiB).
+- `src-tauri/target/release/bundle/nsis/Qualix_0.1.1_x64-setup.exe`;
+- `src-tauri/target/release/bundle/msi/Qualix_0.1.1_x64_en-US.msi`.
 
 `npm run build:app` skips rebuilding the sidecar. Verified on Windows x64:
 

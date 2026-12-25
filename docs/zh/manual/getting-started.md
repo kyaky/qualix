@@ -35,7 +35,7 @@ pip install -e ".[dev]"
 
 ### 桌面版（Windows）
 
-1. 从最新的 `Qualix_0.1.0_x64-setup.exe`（NSIS）或 `Qualix_0.1.0_x64_en-US.msi` 发布资产安装，或运行便携版 zip。
+1. 从最新的 `Qualix_0.1.1_x64-setup.exe`（NSIS）或 `Qualix_0.1.1_x64_en-US.msi` 发布资产安装，或运行便携版 zip。
 2. 启动 **Qualix**。桌面外壳会在一个空闲的回环端口上启动内置引擎，并在 1440×900 的原生窗口中打开 React 工作台。
 3. 除非通过 `QUALIX_PROJECT` 或命令行传入项目，否则首次启动会在 `Documents/qualix/study.qlx` 中打开或创建项目。
 
