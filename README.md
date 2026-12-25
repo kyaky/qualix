@@ -5,6 +5,10 @@
 <h1 align="center">Qualix</h1>
 
 <p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <strong>Qualix is an open-source, local-first alternative to NVivo.</strong><br/>
   Code interviews, organise evidence and explore themes in a portable SQLite project, with optional
   AI assistance and no mandatory account.
@@ -231,11 +235,13 @@ with 2,608 cell regions, 519 case bindings, 6,312 cell references plus 6 structu
 references, row-level original payloads, and `case code --row --col` resolves to the response
 source. Search, codebook, cases, reports, QDPX export/import (cell selections projected and
 verified round-trip on the sample), self-check, audit verification, undo/redo and dataset-scoped
-queries pass in that run. Known limits: typed attributes fall back to text when native sentinel
-values ("Unassigned"/"Not Applicable") are present, queries and matrices are imported as metadata/
-raw XML and cannot be executed by Qualix, original media blobs are not extracted, and one attribute
-maps to a codable column rather than a physical classifying column (reported in import
-diagnostics). No other NVivo version or sample has been verified.
+queries pass in that run. Typed attributes use native metadata (for example `01 Year graduated` is stored as
+integer) and fall back to text when native sentinel values ("Unassigned"/"Not Applicable") are
+present; 9,342 response-derived attribute assignments are linked in `dataset_row_attributes` for
+withdrawal provenance. Known limits: the attribute derived from a codable column has no physical
+classifying column and remains reported as incomplete provenance; queries and matrices are imported
+as metadata/raw XML and cannot be executed by Qualix; original media blobs are not extracted. No
+other NVivo version or sample has been verified.
 
 See [`docs/NVIVO-COMPATIBILITY.md`](docs/NVIVO-COMPATIBILITY.md) for the format research, adapter
 design, version notes, known gaps and macOS `.nvpx` gates.
@@ -284,6 +290,7 @@ Completed and unfinished work is tracked in [`ROADMAP.md`](ROADMAP.md). Highligh
 PYTHONPATH=src python -m pytest -q                 # full suite (1,200+ tests)
 PYTHONPATH=src python -m pytest tests/acceptance -q
 PYTHONPATH=src python scripts/bench_codebook.py --codes 2000 --refs 100000 --json
+PYTHONPATH=src python scripts/bench_nvivo_datasets.py --rows 10000 --refs 100000 --json
 QUALIX_NVIVO_SAMPLE=/path/to/sample.nvp PYTHONPATH=src python -m pytest tests/test_nvivo_native.py -q
 ```
 

@@ -2252,13 +2252,22 @@ async def api_source_content(proj: Project, request: Request, app: WebApp):
 # -- API: references ------------------------------------------------------
 
 def _validate_selected_text(proj: Project, source_id: str, start_x: int,
-                            length_x: int, selected_text: Any) -> None:
+                            length_x: int, selected_text: Any,
+                            *, region_id: str | None = None) -> None:
     """Reject coding requests whose passage no longer matches the stored text."""
     if selected_text is None:
         return
     if not isinstance(selected_text, str):
         raise ValueError("selected_text must be a string")
-    text = sources_svc.get_text(proj, source_id)
+    if region_id is not None:
+        region = sources_svc.get_region(proj, region_id)
+        if region is None:
+            raise ValueError("region not found")
+        if region["source_id"] != source_id:
+            raise ValueError("region does not belong to this source")
+        text = region.get("text") or ""
+    else:
+        text = sources_svc.get_text(proj, source_id)
     if (start_x < 0 or length_x <= 0 or start_x + length_x > len(text)
             or text[start_x:start_x + length_x] != selected_text):
         raise ConflictError(
@@ -2305,7 +2314,7 @@ async def api_reference_create(proj: Project, request: Request, app: WebApp):
         raise ValueError(f"created_by user not found: {created_by!r}")
     _validate_selected_text(
         proj, data["source_id"], data["start_x"], data["length_x"],
-        data.get("selected_text"))
+        data.get("selected_text"), region_id=region_id)
     result = coding_svc.assign_reference(
         proj, data["code_id"], data["source_id"],
         data["start_x"], data["length_x"],
@@ -2373,7 +2382,7 @@ async def api_reference_update(proj: Project, request: Request, app: WebApp):
             old_len = int(current_ref.get("length_x") or 0)
         _validate_selected_text(
             proj, current_ref["source_id"], int(old_start), int(old_len),
-            data.get("selected_text"))
+            data.get("selected_text"), region_id=current_ref.get("region_id"))
     with proj.transaction():
         with audit_svc.command_group(
                 proj, "reference.update", target_id=ref_id):

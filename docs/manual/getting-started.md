@@ -1,5 +1,7 @@
 # Getting started
 
+**English** | [简体中文](../zh/manual/getting-started.md)
+
 ## 1. What you need
 
 | Component | Requirement | Needed for |

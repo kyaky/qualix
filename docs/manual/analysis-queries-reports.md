@@ -1,5 +1,7 @@
 # Analysis, search, reports & export
 
+**English** | [简体中文](../zh/manual/analysis-queries-reports.md)
+
 ## Text search
 
 Use the **Search** tab in the React workbench (or classic **Search** / CLI

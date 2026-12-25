@@ -1,5 +1,7 @@
 # FAQ & troubleshooting
 
+**English** | [简体中文](../zh/manual/faq.md)
+
 ## General
 
 **Is Qualix free? Where does my data live?**

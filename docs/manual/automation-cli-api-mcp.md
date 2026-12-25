@@ -1,5 +1,7 @@
 # Automation: CLI, HTTP API, MCP
 
+**English** | [简体中文](../zh/manual/automation-cli-api-mcp.md)
+
 Everything the UI does is available to scripts: a Typer **CLI**, a local
 **HTTP API** with OpenAPI, and a built-in **MCP** server for AI assistants.
 

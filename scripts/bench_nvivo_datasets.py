@@ -1,0 +1,211 @@
+"""Deterministic synthetic benchmark for native dataset import scale.
+
+Builds a complete bridge-equivalent payload (rows x columns, codable cells and
+coding references), runs the shared legacy importer, and reports phase timings,
+JSON/journal/database sizes and traced peak memory.
+
+Examples:
+    PYTHONPATH=src python scripts/bench_nvivo_datasets.py
+    PYTHONPATH=src python scripts/bench_nvivo_datasets.py --rows 10000 --refs 100000 --json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+import time
+import tracemalloc
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from qualix.db import Project  # noqa: E402
+from qualix.importers.legacy_project import import_legacy_export  # noqa: E402
+from qualix.namecodec import encode_text  # noqa: E402
+
+ANCHOR = "13a2528d-d07e-4694-a2d7-1cd677eb5fc1"
+CLS = "00000000-0000-0000-0000-000000000002"
+
+
+def _build_payload(rows: int, columns: int, codable: int, refs: int) -> dict:
+    if columns < 1 or codable < 1 or codable > columns:
+        raise SystemExit("require 1 <= codable <= columns")
+    codable_ordinals = list(range(columns - codable, columns))
+    meta_parts = []
+    column_info = [{"name": "RowId", "data_type": "int"}]
+    col_names = []
+    for i in range(columns):
+        name = f"Column{i}"
+        col_names.append(name)
+        column_info.append({
+            "name": name,
+            "data_type": "nvarchar" if i >= columns - codable else "nvarchar",
+        })
+        dtype = "CodeableString" if i >= columns - codable else "String"
+        meta_parts.append(
+            f'<Column><Property Key="DisplayName" Value="Question {i}"/>'
+            f'<Property Key="DisplayOrder" Value="{i}"/>'
+            f'<Property Key="DataType" Value="{dtype}"/></Column>')
+    column_info.append({"name": "ModifiedDate", "data_type": "datetime"})
+
+    dataset_rows = []
+    answer_text = "Synthetic answer cell text for benchmark coverage. " * 2
+    for idx in range(1, rows + 1):
+        row = {"RowId": idx, "Column0": f"R{idx:06d}"}
+        for i in range(1, columns):
+            row[f"Column{i}"] = answer_text if i in codable_ordinals else f"v{i}"
+        row["ModifiedDate"] = "2023-01-01T00:00:00.000"
+        dataset_rows.append(row)
+
+    refs_list = []
+    per_row = max(1, refs // max(1, rows))
+    r = 0
+    target = "00000000-0000-0000-0000-000000000020"
+    for idx in range(1, rows + 1):
+        for k in range(per_row):
+            if r >= refs:
+                break
+            z = codable_ordinals[k % len(codable_ordinals)]
+            cell = dataset_rows[idx - 1][f"Column{z}"]
+            start = 0 if k % 2 == 0 else 5
+            length = min(20, len(cell) - start)
+            refs_list.append({
+                "Id": f"10000000-0000-0000-0000-{r:012d}",
+                "Node_Item_Id": target, "Source_Item_Id": ANCHOR,
+                "ReferenceTypeId": 0, "StartX": start, "LengthX": length,
+                "EndX": start + length, "StartY": idx, "LengthY": 0,
+                "EndY": idx, "StartZ": z, "OfX": len(cell),
+                "CreatedDate": "2023-01-01T00:00:00",
+                "ModifiedDate": "2023-01-01T00:00:00",
+            })
+            r += 1
+        if r >= refs:
+            break
+    items = [
+        {"Id": "00000000-0000-0000-0000-000000000001", "TypeId": "0",
+         "Name": "Files", "HierarchicalName": "Files",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": CLS, "TypeId": "52", "Name": "Respondents",
+         "HierarchicalName": "Classifications\\Respondents",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": target, "TypeId": "16", "Name": "Theme",
+         "HierarchicalName": "Codes\\Theme",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": ANCHOR, "TypeId": "48", "Name": "Benchmark survey",
+         "HierarchicalName": "Files\\Benchmark survey",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+    ]
+    for idx in range(1, rows + 1):
+        items.append({
+            "Id": f"20000000-0000-0000-0000-{idx:012d}", "TypeId": "62",
+            "Name": encode_text(f"R{idx:06d}"),
+            "HierarchicalName": encode_text(f"Cases\\R{idx:06d}"),
+            "CreatedDate": "2023-01-01T00:00:00",
+            "ModifiedDate": "2023-01-01T00:00:00"})
+    roles = [
+        {"Item1_Id": f"20000000-0000-0000-0000-{idx:012d}", "TypeId": "14",
+         "Item2_Id": CLS, "Tag": None}
+        for idx in range(1, rows + 1)]
+    return {
+        "project": [{"Id": "p", "Title": "Benchmark"}],
+        "users": [], "items": items,
+        "sources": [{
+            "Item_Id": ANCHOR, "TypeId": "48", "PlainText": None,
+            "LengthX": "0", "LengthY": str(rows), "LengthZ": str(columns),
+            "ModifiedDate": "2023-01-01T00:00:00",
+            "MetaData": (
+                '<DatasetColumns xmlns="http://qsr.com.au/XMLSchema.xsd">'
+                + "".join(meta_parts) + "</DatasetColumns>"),
+        }],
+        "extended_items": [{
+            "Item_Id": ANCHOR,
+            "Properties": (
+                '<Properties xmlns="http://qsr.com.au/XMLSchema.xsd">'
+                '<Property Key="SurveyImportClassificationId" Value="'
+                f'{CLS.upper()}"/>'
+                '<Property Key="SurveyImportRespondentColumnIndex" Value="0"/>'
+                "</Properties>")}],
+        "coding_references": refs_list, "roles": roles, "links": [],
+        "annotations": [], "queries": [], "matrices": [], "regions": [],
+        "categories": [], "search_folders": [], "framework_matrices": [],
+        "event_log": [],
+        "datasets": [{
+            "name": f"Dataset_{ANCHOR}", "source_id": ANCHOR,
+            "row_count": rows, "complete": True,
+            "columns": ["RowId", *col_names, "ModifiedDate"],
+            "column_info": column_info,
+            "rows": dataset_rows, "sample_rows": dataset_rows[:5],
+        }],
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--rows", type=int, default=10000)
+    ap.add_argument("--columns", type=int, default=25)
+    ap.add_argument("--codable", type=int, default=6)
+    ap.add_argument("--refs", type=int, default=100000)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    t0 = time.perf_counter()
+    payload = _build_payload(args.rows, args.columns, args.codable, args.refs)
+    t_build = time.perf_counter() - t0
+    compact = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    json_bytes = len(compact.encode("utf-8"))
+    del compact
+    with tempfile.TemporaryDirectory(prefix="qualix-bench-") as td:
+        path = Path(td) / "bench.qlx"
+        proj = Project.create(path, "Benchmark")
+        try:
+            tracemalloc.start()
+            t1 = time.perf_counter()
+            report = import_legacy_export(proj, payload)
+            t_import = time.perf_counter() - t1
+            current, peak = tracemalloc.get_traced_memory()
+            journal_bytes = int(proj.scalar(
+                "SELECT COALESCE(SUM(length(forward) + length(inverse)), 0) "
+                "FROM command_journal") or 0)
+            db_bytes = path.stat().st_size
+            ok = proj.self_check()["ok"]
+            from qualix.services import audit
+            t2 = time.perf_counter()
+            undo = audit.undo_last(proj)
+            redo = audit.redo_last(proj)
+            t_undo_redo = time.perf_counter() - t2
+        finally:
+            proj.close()
+    out = {
+        "params": {"rows": args.rows, "columns": args.columns,
+                   "codable": args.codable, "refs": args.refs},
+        "build_seconds": round(t_build, 3),
+        "import_seconds": round(t_import, 3),
+        "undo_redo_seconds": round(t_undo_redo, 3),
+        "payload_json_bytes": json_bytes,
+        "journal_bytes": journal_bytes,
+        "db_bytes": db_bytes,
+        "traced_peak_bytes": peak,
+        "counts": {
+            "dataset_rows": report.get("dataset_rows"),
+            "dataset_cell_regions": report.get("dataset_cell_regions"),
+            "dataset_cell_references": report.get("dataset_cell_references"),
+            "dataset_cases_matched": report.get("dataset_cases_matched"),
+        },
+        "self_check_ok": ok,
+        "undo_ok": bool(undo and undo.get("undone")),
+        "redo_ok": bool(redo and redo.get("redone")),
+    }
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    if not (ok and out["undo_ok"] and out["redo_ok"]):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

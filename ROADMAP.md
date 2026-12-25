@@ -24,7 +24,7 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
   - Runtime discovery (`dbeng16`/`dbsrv16`, `dbcapi`, optional `sqlanydb`), default-disabled gate (`QUALIX_ENABLE_NVPX=1`), explicit credentials (`QUALIX_SQLANY_CONNECT`), temp-copy read-only lifecycle, `Deleted=0` filtering, shared bridge payload.
   - **Not yet validated** on macOS with SQL Anywhere runtime + real populated `.nvpx` sample; empty NVivo 10/11 Mac samples only exercise detection/gating.
 - **Windows `.nvp` fidelity beyond core entities**
-  - Survey datasets are materialized end to end (519 rows, 2,608 cell regions, 519 case bindings, 6,312 cell refs + 6 whole-column refs on the verified R14.23.0 sample) with per-response sources, row payloads, dataset-scoped queries, cell-aware coverage/reader highlights, QDPX projection and `case code --row --col` resolution. Still partial: explicit select-domain options, a dedicated dataset grid UI, media blobs, and query/matrix executability. `.nvp15` and other NVivo versions still need verification.
+  - Survey datasets are materialized end to end (519 rows, 2,608 cell regions, 519 case bindings, 6,312 cell refs + 6 whole-column refs on the verified R14.23.0 sample) with per-response sources, row payloads, dataset row attribute provenance, dataset-scoped queries, cell-aware coverage/reader highlights, QDPX projection and `case code --row --col` resolution. Still partial: explicit select-domain options, provenance for the 19th derived attribute, a dedicated dataset grid UI, media blobs, and query/matrix executability. `.nvp15` and other NVivo versions still need verification.
 - **Matrix parity (resolved)**
   - The parity matrix discrepancy is historical: one `Due to regulations` coding was created after the saved matrix was generated, so the saved result matches 32/32 cells historically while live counting legitimately differs by +1 on two cells. `docs/PARITY.md` records the finding; live query semantics stay unchanged.
 - **macOS desktop build**
@@ -33,8 +33,9 @@ Legend: ✅ shipped · 🧪 implemented behind a gate / needs real-world validat
 ## 🚧 In progress / next priorities
 
 1. **Native NVivo fidelity**
-   - Explicit select-domain options policy and a dedicated dataset grid/navigation view (per-response sources now open as readable documents with cell highlights).
-   - Preserve original PDF/image/audio/video bytes in `source_blobs`; event log/users/groups migration; password-protected projects.
+   - Explicit select-domain options policy, provenance for the derived attribute without a physical classifying column, and a dedicated dataset grid/navigation view (per-response sources now open as readable documents with cell highlights).
+   - Scale baseline: a deterministic benchmark script for 10k rows x 25 columns / 100k references (current resource limits: 100k rows, 500 columns, bounded column ordinals/total cells).
+   - Preserve original PDF/image/audio/video bytes in `source_blobs` (deferred until a real media-containing sample is available); event log/users/groups migration; password-protected projects.
    - Executable mapping for imported queries, matrices, dynamic sets, or explicit loss reporting.
    - Validate the encoder/offset handling and Type 14 skip policy against more samples (`.nvp15`, older projects).
 2. **macOS `.nvpx` Gate C/D/E**

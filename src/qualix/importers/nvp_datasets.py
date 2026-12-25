@@ -88,6 +88,87 @@ def _int_or_none(value: Any) -> int | None:
         return None
 
 
+class DatasetSpanError(ValueError):
+    """Native cell span cannot be resolved without guessing."""
+
+    def __init__(self, reason: str, message: str = ""):
+        super().__init__(message or reason)
+        self.reason = reason
+
+
+def _utf16_boundaries(text: str) -> tuple[dict[int, int], int]:
+    boundaries: dict[int, int] = {0: 0}
+    units = 0
+    for index, ch in enumerate(text):
+        units += 2 if ord(ch) > 0xFFFF else 1
+        boundaries[units] = index + 1
+    return boundaries, units
+
+
+def resolve_cell_span(text: str, *, start_x: Any, length_x: Any,
+                      of_x: Any) -> dict[str, Any]:
+    """Resolve a native cell-local span against the selected unit contract.
+
+    Returns code-point ``start_x``/``length_x`` plus the detected unit and
+    whether the verified native ``+4`` whole-cell overhang was applied.
+    Raises :class:`DatasetSpanError` with a stable reason code on ambiguity.
+    """
+    if isinstance(start_x, bool) or isinstance(length_x, bool):
+        raise DatasetSpanError("dataset_invalid_coordinates")
+    try:
+        sx = int(start_x)
+        lx = int(length_x)
+    except (TypeError, ValueError):
+        raise DatasetSpanError("dataset_invalid_coordinates")
+    ofx: int | None
+    if of_x is None or str(of_x).strip() == "":
+        ofx = None
+    else:
+        try:
+            ofx = int(of_x)
+        except (TypeError, ValueError):
+            raise DatasetSpanError("dataset_ofx_invalid")
+    cp_len = len(text)
+    u16_boundaries, u16_len = _utf16_boundaries(text)
+    if ofx is not None:
+        if ofx == cp_len:
+            unit = "cp"
+        elif ofx == u16_len:
+            unit = "utf16"
+        else:
+            raise DatasetSpanError("dataset_ofx_mismatch")
+    else:
+        if cp_len != u16_len:
+            raise DatasetSpanError("dataset_offset_unit_ambiguous")
+        unit = "cp"
+    if sx < 0 or lx <= 0:
+        raise DatasetSpanError("dataset_span_out_of_bounds")
+    # Verified native exception: NVivo auto-code references that cover the
+    # whole cell may carry exactly four extra units while OfX records the true
+    # cell length.  This is intentionally narrow (no general tolerance).
+    if (sx == 0 and ofx is not None and lx == ofx + 4
+            and unit == "cp"):
+        return {"start_x": 0, "length_x": cp_len, "unit": "cp",
+                "adjusted": True, "of_x": ofx}
+    if (sx == 0 and ofx is not None and lx == ofx + 4
+            and unit == "utf16" and ofx == u16_len):
+        return {"start_x": 0, "length_x": cp_len, "unit": "utf16",
+                "adjusted": True, "of_x": ofx}
+    if unit == "utf16":
+        if sx not in u16_boundaries or (sx + lx) not in u16_boundaries:
+            raise DatasetSpanError("dataset_offset_splits_surrogate")
+        start_cp = u16_boundaries[sx]
+        end_cp = u16_boundaries[sx + lx]
+        if end_cp <= start_cp:
+            raise DatasetSpanError("dataset_span_out_of_bounds")
+        return {"start_x": start_cp, "length_x": end_cp - start_cp,
+                "unit": "utf16", "adjusted": False, "of_x": ofx}
+    if sx + lx > cp_len:
+        raise DatasetSpanError("dataset_span_out_of_bounds")
+    return {"start_x": sx, "length_x": lx, "unit": "cp",
+            "adjusted": False, "of_x": ofx}
+
+
 def _physical_columns(entry: dict[str, Any]) -> list[dict[str, Any]]:
     info = entry.get("column_info")
     if isinstance(info, list) and info:
@@ -145,6 +226,9 @@ def prepare_dataset(
         raise ValueError(
             f"native dataset {anchor_id} is incomplete: expected {row_count} "
             f"rows, got {len(rows_in)}")
+    if row_count > 100000:
+        raise ValueError(
+            f"native dataset {anchor_id} has {row_count} rows, exceeding the supported limit 100000")
     phys_cols = _physical_columns(entry)
     if not phys_cols:
         raise ValueError(f"native dataset {anchor_id} has no columns")
@@ -189,31 +273,61 @@ def prepare_dataset(
         })
     if not columns:
         raise ValueError(f"native dataset {anchor_id} has no ColumnN physical columns")
+    if len(columns) > 500:
+        raise ValueError(
+            f"native dataset {anchor_id} has {len(columns)} columns, exceeding the supported limit 500")
+    ordinals = [c["ordinal"] for c in columns]
+    if len(set(ordinals)) != len(ordinals):
+        raise ValueError(
+            f"native dataset {anchor_id} has duplicate physical column ordinals")
+    max_ordinal = max(ordinals)
+    if min(ordinals) < 0 or max_ordinal > 10000 or row_count * (max_ordinal + 1) > 50_000_000:
+        raise ValueError(
+            f"native dataset {anchor_id} has unsupported sparse/extreme column ordinals")
     col_by_ordinal = {c["ordinal"]: c for c in columns}
+    unsupported_columns = [
+        str(c["name"]) for c in phys_cols
+        if str(c["name"]) not in ("RowId", "ModifiedDate")
+        and not (str(c["name"]).startswith("Column")
+                 and str(c["name"])[6:].isdigit())]
 
     # Anchor scope: original native chain, classification and respondent index.
-    id_column = _int_or_none(anchor_props.get("SurveyImportRespondentColumnIndex"))
-    if id_column is None:
-        id_column = 0
-    if id_column not in col_by_ordinal:
-        id_column = columns[0]["ordinal"]
+    diagnostics: list[dict[str, Any]] = []
+    raw_id_col = anchor_props.get("SurveyImportRespondentColumnIndex")
+    id_column: int | None
+    if raw_id_col is None or str(raw_id_col).strip() == "":
+        id_column = 0 if 0 in col_by_ordinal else None
+        diagnostics.append({"code": "dataset_respondent_column_missing",
+                            "fallback": id_column})
+    else:
+        id_column = _int_or_none(raw_id_col)
+        if id_column is None or id_column not in col_by_ordinal:
+            diagnostics.append({"code": "dataset_respondent_column_invalid",
+                                "value": str(raw_id_col)})
+            id_column = None
     classification_id = str(
         anchor_props.get("SurveyImportClassificationId") or "").strip("{}").lower() or None
     case_location_id = str(
         anchor_props.get("SurveyImportCaseLocationId") or "").strip("{}").lower() or None
 
-    # Verified, classification-scoped case identifier matching.
+    # Verified, classification-scoped case identifier matching.  Never widen
+    # to all project cases when membership metadata is missing or empty.
     candidate_cases: set[str] = set()
     if classification_id:
         for item_id, cls_id in class_members:
             if cls_id == classification_id and item_id in mapped \
                     and mapped[item_id][0] == "case":
                 candidate_cases.add(item_id)
-    if not candidate_cases:
-        candidate_cases = {
-            nid for nid, spec in mapped.items() if spec[0] == "case"}
+        if not candidate_cases:
+            diagnostics.append({"code": "dataset_classification_members_missing",
+                                "classification_id": classification_id})
+    else:
+        diagnostics.append({"code": "dataset_classification_missing"})
     if case_location_id:
         candidate_cases.discard(case_location_id)
+    for name in unsupported_columns:
+        diagnostics.append({"code": "dataset_unsupported_column",
+                            "column": name})
     name_counts: dict[str, int] = {}
     name_to_case: dict[str, str] = {}
     for cid in candidate_cases:
@@ -225,49 +339,55 @@ def prepare_dataset(
 
     rows: list[dict[str, Any]] = []
     row_by_native_id: dict[int, int] = {}
-    seen_identifiers: set[str] = set()
-    duplicate_identifiers = 0
+    seen_row_ids: set[int] = set()
     unmatched_rows = 0
     matched_case_ids: set[str] = set()
+    prepared_inputs: list[dict[str, Any]] = []
     for idx, raw in enumerate(rows_in):
         if not isinstance(raw, dict):
             raise ValueError(f"native dataset {anchor_id} row {idx} is not an object")
-        native_row_id = _int_or_none(raw.get("RowId"))
-        if native_row_id is None:
-            native_row_id = idx + 1
+        raw_row_id = raw.get("RowId")
+        if isinstance(raw_row_id, bool) or not isinstance(raw_row_id, int) \
+                or raw_row_id < 1:
+            raise ValueError(
+                f"native dataset {anchor_id} row {idx} has missing or invalid RowId")
+        if raw_row_id in seen_row_ids:
+            raise ValueError(
+                f"native dataset {anchor_id} has duplicate native RowId {raw_row_id}")
+        seen_row_ids.add(raw_row_id)
         values: dict[int, Any] = {}
         for c in columns:
             values[c["ordinal"]] = raw.get(c["name"])
-        ident_raw = values.get(id_column)
+        ident_raw = values.get(id_column) if id_column is not None else None
         identifier = "" if ident_raw is None else str(ident_raw)
-        key = _nfc(identifier)
-        case_id = case_by_identifier.get(key) if key else None
-        if key and key in seen_identifiers:
-            duplicate_identifiers += 1
-            case_id = None  # ambiguous duplicate row identifiers
+        prepared_inputs.append({
+            "row_index": idx, "native_row_id": raw_row_id, "values": values,
+            "identifier": identifier,
+            "modified_at": raw.get("ModifiedDate"),
+        })
+    ident_counts: dict[str, int] = {}
+    for item in prepared_inputs:
+        key = _nfc(item["identifier"])
         if key:
-            seen_identifiers.add(key)
+            ident_counts[key] = ident_counts.get(key, 0) + 1
+    duplicate_keys = {k for k, n in ident_counts.items() if n > 1}
+    duplicate_identifiers = sum(ident_counts[k] for k in duplicate_keys)
+    for item in prepared_inputs:
+        key = _nfc(item["identifier"])
+        case_id = (case_by_identifier.get(key)
+                   if key and key not in duplicate_keys else None)
         if case_id:
             matched_case_ids.add(case_id)
         else:
             unmatched_rows += 1
-        rows.append({
-            "row_index": idx,
-            "native_row_id": native_row_id,
-            "values": values,
-            "identifier": identifier,
-            "case_id": case_id,
-            "modified_at": raw.get("ModifiedDate"),
-        })
-        row_by_native_id[native_row_id] = idx
-    if len(row_by_native_id) != len(rows):
-        # Duplicate native RowId values are invalid; fall back to positional IDs.
-        row_by_native_id = {r["native_row_id"]: r["row_index"] for r in rows
-                            if sum(1 for x in rows
-                                   if x["native_row_id"] == r["native_row_id"]) == 1}
+        item["case_id"] = case_id
+        rows.append(item)
+        row_by_native_id[item["native_row_id"]] = item["row_index"]
     direct_attr_matches = 0
+    attr_counts: dict[str, int] = {}
     attr_by_name: dict[str, str] = {}
-    # Resolve attribute ids by decoded name in the anchor classification.
+    # Resolve attribute ids by decoded name in the anchor classification;
+    # ambiguous names stay unbound with a diagnostic.
     for nid, spec in mapped.items():
         if spec[0] != "attribute":
             continue
@@ -275,17 +395,21 @@ def prepare_dataset(
                 and attr_class.get(nid) != classification_id:
             continue
         aname = _nfc(_dec(by_id[nid].get("Name"))).casefold()
-        if aname and aname not in attr_by_name:
-            attr_by_name[aname] = nid
+        if aname:
+            attr_counts[aname] = attr_counts.get(aname, 0) + 1
+            attr_by_name.setdefault(aname, nid)
+    unique_attrs = {k: v for k, v in attr_by_name.items() if attr_counts.get(k) == 1}
     for c in columns:
         if c["role"] == "classifying":
-            hit = attr_by_name.get(_nfc(c["display_name"]).casefold())
+            key = _nfc(c["display_name"]).casefold()
+            if attr_counts.get(key, 0) > 1:
+                diagnostics.append({"code": "dataset_attribute_name_ambiguous",
+                                    "column": c["name"],
+                                    "display_name": c["display_name"]})
+            hit = unique_attrs.get(key)
             if hit:
                 c["attribute_id"] = hit
                 direct_attr_matches += 1
-    diagnostics: list[dict[str, Any]] = []
-    if classification_id is None:
-        diagnostics.append({"code": "dataset_classification_missing"})
     for c in columns:
         if c["role"] == "classifying" and c["attribute_id"] is None:
             diagnostics.append({
@@ -293,6 +417,14 @@ def prepare_dataset(
                 "column": c["name"],
                 "display_name": c["display_name"],
             })
+    bound_attr_ids = {c["attribute_id"] for c in columns if c.get("attribute_id")}
+    unbound_attrs = [nid for nid in unique_attrs.values()
+                     if nid not in bound_attr_ids]
+    if unbound_attrs:
+        diagnostics.append({
+            "code": "dataset_attribute_provenance_incomplete",
+            "count": len(unbound_attrs),
+        })
     return {
         "source_id": anchor_id,
         "name": anchor_name,
@@ -334,6 +466,7 @@ def materialize_dataset(
     *,
     anchor_parent_id: str | None,
     report: dict[str, Any],
+    imported_attr_values: dict[tuple[str, str], list[str]] | None = None,
 ) -> None:
     """Create response sources, cell regions and dataset mapping rows."""
     from ..text import word_count
@@ -509,6 +642,23 @@ def materialize_dataset(
         )
         report["dataset_row_payloads"] = report.get(
             "dataset_row_payloads", 0) + 1
+        # Provenance: claim only values actually inserted by this import for
+        # this matched case and a uniquely mapped classifying column.
+        if imported_attr_values and r.get("case_id"):
+            for c in cols:
+                if c["role"] != "classifying" or not c.get("attribute_id"):
+                    continue
+                for value_row_id in imported_attr_values.get(
+                        (r["case_id"], c["attribute_id"]), []):
+                    project.execute(
+                        """INSERT OR IGNORE INTO dataset_row_attributes
+                           (dataset_id, row_index, attribute_id, value_id)
+                           VALUES (?,?,?,?)""",
+                        (anchor_id, r["row_index"], c["attribute_id"],
+                         value_row_id),
+                    )
+                    report["dataset_row_attributes"] = report.get(
+                        "dataset_row_attributes", 0) + 1
     project.execute(
         "INSERT OR REPLACE INTO dataset_value_tracking(dataset_id, tracked_at) "
         "VALUES (?,?)", (anchor_id, now))

@@ -1,5 +1,7 @@
 # Privacy, consent, AI & audit
 
+**English** | [简体中文](../zh/manual/privacy-ai.md)
+
 Qualix keeps consent, AI-processing rules and audit history **inside the
 project database**, so they travel with the `.qlx` file.
 

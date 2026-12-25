@@ -1,5 +1,7 @@
 # Coding & codebook
 
+**English** | [简体中文](../zh/manual/coding-codebook.md)
+
 ## Codebook workspace (Codes tab)
 
 ![Codebook](../screenshots/codebook.png)

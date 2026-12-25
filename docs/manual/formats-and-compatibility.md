@@ -1,5 +1,7 @@
 # Project formats & native compatibility
 
+**English** | [简体中文](../zh/manual/formats-and-compatibility.md)
+
 ## The `.qlx` project file
 
 - A Qualix project is **one SQLite database** (WAL mode, schema v5): sources,

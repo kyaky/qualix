@@ -1,5 +1,7 @@
 # Workbench tour
 
+**English** | [简体中文](../zh/manual/workbench-tour.md)
+
 Qualix serves two local UIs from one engine:
 
 - **React workbench** - `http://127.0.0.1:8765/app/` (this is what the desktop

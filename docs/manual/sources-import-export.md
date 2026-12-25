@@ -1,5 +1,7 @@
 # Sources, import & export
 
+**English** | [简体中文](../zh/manual/sources-import-export.md)
+
 ## Adding sources
 
 In the React workbench: **Sources → Add** (or the Overview guide cards). The

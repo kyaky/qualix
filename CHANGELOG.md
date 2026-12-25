@@ -28,6 +28,26 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   in the loss report.
 - Reader highlights for cell-region coding references on generated response
   sources (Sources and Coding workspaces).
+- Native dataset verification wave: fixed attribute typing (ownership is now
+  resolved through `attr_owner_value`, native types are kept only when every
+  assigned value converts, failed/explicit native types never fall back to
+  numeric inference), recorded `dataset_row_attributes` provenance for matched
+  classifying columns so withdrawal removes response-derived values even when
+  a case survives, rejected duplicate/missing RowIds and unsupported column
+  ordinals, stopped widening missing classification membership to all cases,
+  left duplicate respondent identifiers entirely unbound, narrowed the
+  whole-cell overhang rule to the verified `LengthX = OfX + 4` case, added a
+  canonical UTF-16/code-point span resolver (rejecting ambiguous units and
+  surrogate splits), and counted inserted references exactly.
+- Deterministic dataset scale benchmark (`scripts/bench_nvivo_datasets.py`) reporting
+  build/import/undo timings, payload/journal/db sizes, traced peak memory and
+  correctness flags.
+- Reader coordinate fixes: code-point bounds in Sources highlighting, projected
+  tooltip offsets, focus boundary segmentation and region-scoped
+  `selected_text` validation.
+- Bilingual documentation: English remains canonical and a Simplified Chinese
+  mirror is available at `docs/zh/` (README, native-format notes, user manual)
+  with language switches on every page.
 
 ## [0.1.0] - 2026-12-25
 

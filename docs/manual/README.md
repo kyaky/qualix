@@ -1,5 +1,7 @@
 # Qualix User Manual
 
+**English** | [简体中文](../zh/manual/README.md)
+
 Qualix is an open-source, local-first qualitative data analysis workbench.
 This manual covers installation, every workspace, privacy and AI controls, the
 CLI/API, and file-format compatibility.
@@ -10,6 +12,11 @@ CLI/API, and file-format compatibility.
 > the same pages as a searchable site with **MkDocs Material** on GitHub Pages
 > if you want a dedicated docs site later: `pip install mkdocs-material &&
 > mkdocs serve`.
+
+**Languages:** English is the canonical documentation language. A Simplified
+Chinese mirror of the manual lives under [`docs/zh/manual/`](../zh/manual/README.md)
+(with Chinese versions of the README and native-format notes as well). Each
+page starts with a language switch.
 
 ## Chapters
 

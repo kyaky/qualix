@@ -217,18 +217,19 @@ function renderHighlighted(
   kbd?: { anchor: number; focus: number } | null,
 ): ReactNode[] {
   if (!text) return [<span key="0">(No text in this source yet.)</span>];
+  const textCp = cpLength(text);
   const spans = refs
     .filter((r) => {
       if (r.ref_type && r.ref_type !== "coding") return false;
       if (r.region_id && r.region_kind !== "cell") return false;
       const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
-      return start >= 0 && r.length_x > 0 && start + r.length_x <= text.length;
+      return start >= 0 && r.length_x > 0 && start + r.length_x <= textCp;
     })
     .map((r) => {
       const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
       const s = cpToU16(text, start);
       const e = cpToU16(text, start + r.length_x);
-      return { ...r, u16Start: s, u16End: e };
+      return { ...r, cpStart: start, u16Start: s, u16End: e };
     });
   const annSpans = annotations
     .filter((a) => a.length_x > 0)
@@ -245,6 +246,10 @@ function renderHighlighted(
   for (const r of spans) {
     points.add(Math.max(0, Math.min(text.length, r.u16Start)));
     points.add(Math.max(0, Math.min(text.length, r.u16End)));
+  }
+  if (focusStart >= 0) {
+    points.add(Math.max(0, Math.min(text.length, focusStart)));
+    points.add(Math.max(0, Math.min(text.length, focusEnd)));
   }
   if (kbd) {
     points.add(Math.max(0, Math.min(text.length, kbdStart)));
@@ -270,7 +275,7 @@ function renderHighlighted(
     if (active.length) {
       const first = active[0];
       const title = active
-        .map((r) => `[${r.code_path || r.code_name}] ${sliceCp(text, r.start_x, r.start_x + r.length_x).slice(0, 120)}`)
+        .map((r) => `[${r.code_path || r.code_name}] ${sliceCp(text, r.cpStart, r.cpStart + r.length_x).slice(0, 120)}`)
         .join("\n");
       nodes.push(
         <mark
@@ -2285,7 +2290,12 @@ export default function App() {
                       if (!focusedRegion) return null;
                       const regionRefs = activeSource.references
                         .filter((r) => r.region_id === focusedRegion.id)
-                        .map((r) => ({ ...r, region_id: null }));
+                        .map((r) => ({
+                          ...r,
+                          region_id: null,
+                          region_kind: undefined,
+                          region_start_x: undefined,
+                        }));
                       return (
                         <div className="card region-passage">
                           <div className="region-passage-head">

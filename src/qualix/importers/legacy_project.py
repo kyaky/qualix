@@ -24,8 +24,9 @@ from ..db import Project, new_id, utcnow
 from ..namecodec import decode_text
 from .nvp_attributes import (native_attribute_type, parse_properties_xml,
                              typed_value_fields)
-from .nvp_datasets import (complete_entries, dataset_source_id,
-                           materialize_dataset, prepare_dataset)
+from .nvp_datasets import (DatasetSpanError, complete_entries,
+                           dataset_source_id, materialize_dataset,
+                           prepare_dataset, resolve_cell_span)
 
 # Legacy object type id -> (qualix item type, subtype)
 TYPE_MAP: dict[int, tuple[str, str | None]] = {
@@ -269,7 +270,11 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         "dataset_direct_attribute_matches": 0,
         "dataset_cell_references": 0, "dataset_whole_column_references": 0,
         "dataset_span_adjusted": 0, "dataset_row_payloads": 0,
+        "dataset_row_attributes": 0,
         "attributes_typed": 0, "attributes_fallback_typed": 0,
+        "attribute_type_diagnostics": {},
+        "dataset_span_adjustments": {},
+        "duplicate_references": 0,
         "dataset_diagnostics": [],
     }
 
@@ -516,21 +521,35 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
     for a, b, tag in relation_roles.get(13, []):
         if a in mapped and isinstance(tag, (int, float)) and a not in attr_order:
             attr_order[a] = int(tag)
+    # Preindex value assignments by owning attribute: item_value_assign holds
+    # (item_id, value_item_id, tag), so ownership goes through attr_owner_value.
+    values_by_attr: dict[str, list[str]] = {}
+    for _item_id, _value_id, _tag in item_value_assign:
+        _aid = attr_owner_value.get(_value_id)
+        if _aid:
+            values_by_attr.setdefault(_aid, []).append(
+                value_items.get(_value_id, ""))
+    owned_values_by_attr: dict[str, list[str]] = {}
+    for _vid, _val in value_items.items():
+        _aid = attr_owner_value.get(_vid)
+        if _aid:
+            owned_values_by_attr.setdefault(_aid, []).append(_val)
+    imported_attr_values: dict[tuple[str, str], list[str]] = {}
     for nid, (itype, subtype) in mapped.items():
         if itype != ItemType.ATTRIBUTE:
             continue
         cls_id = attr_class.get(nid)
         if cls_id not in mapped or mapped[cls_id][0] != ItemType.CLASSIFICATION:
             continue
-        vals = {v for (attr, v, _t) in item_value_assign if attr}
-        owned_values = [val for vid, val in value_items.items()
-                        if attr_owner_value.get(vid) == nid]
-        native_type, _diag = native_attribute_type(extended_props.get(nid, {}))
-        assigned_values = [value_items.get(v, "") for (attr, v, _t)
-                           in item_value_assign if attr == nid]
-        typed_ok = bool(native_type) and bool(assigned_values) and all(
-            bool(typed_value_fields(native_type, v))
-            for v in assigned_values if str(v).strip())
+        owned_values = owned_values_by_attr.get(nid, [])
+        native_type, diag = native_attribute_type(extended_props.get(nid, {}))
+        if diag:
+            diags = report["attribute_type_diagnostics"]
+            diags[diag] = diags.get(diag, 0) + 1
+        assigned_values = values_by_attr.get(nid, [])
+        meaningful = [v for v in assigned_values if str(v).strip()]
+        typed_ok = bool(native_type) and all(
+            bool(typed_value_fields(native_type, v)) for v in meaningful)
         if typed_ok:
             dtype = native_type
             report["attributes_typed"] += 1
@@ -538,9 +557,13 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
             if native_type:
                 report["attributes_special_value_fallback"] = report.get(
                     "attributes_special_value_fallback", 0) + 1
-            dtype = "text"
-            if owned_values and all(_is_number(v) for v in owned_values if v.strip()):
-                dtype = "number"
+                # An explicit native type that failed conversion must not be
+                # overridden by numeric inference.
+                dtype = "text"
+            else:
+                dtype = "text"
+                if owned_values and all(_is_number(v) for v in owned_values if v.strip()):
+                    dtype = "number"
             report["attributes_fallback_typed"] += 1
         it = by_id[nid]
         ordinal = attr_order.get(nid)
@@ -571,15 +594,17 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         num = typed.get("value_number")
         if num is None and dtype == "number" and _is_number(val):
             num = float(val)
+        value_row_id = new_id()
         project.execute(
             """INSERT INTO attribute_values
                (id, attribute_id, item_id, value_text, value_number, value_date,
                 value_bool, value_item_id, ordinal, created_at, modified_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (new_id(), attr_id, item_id, val, num, typed.get("value_date"),
+            (value_row_id, attr_id, item_id, val, num, typed.get("value_date"),
              typed.get("value_bool"), None,
              int(tag) if isinstance(tag, (int, float)) else 0, utcnow(), utcnow()),
         )
+        imported_attr_values.setdefault((item_id, attr_id), []).append(value_row_id)
         report["attribute_values"] += 1
 
     for item_id, cls_id in class_members:
@@ -594,10 +619,12 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
     # Preview-only exports (sample_rows without a complete-data contract) keep
     # the historical import path unchanged.
     native_ds_contexts: dict[str, dict[str, Any]] = {}
+    failed_ds_anchors: set[str] = set()
     for entry in complete_entries(payload, mapped):
         anchor_id = dataset_source_id(entry)
         srow = source_rows.get(anchor_id)
         if srow is None:
+            failed_ds_anchors.add(anchor_id)
             continue
         anchor_name = _dec(by_id[anchor_id].get("Name")) or "Dataset"
         try:
@@ -609,12 +636,14 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                 attr_class=attr_class)
         except ValueError as exc:
             report["skipped_datasets"] = report.get("skipped_datasets", 0) + 1
+            failed_ds_anchors.add(anchor_id)
             report.setdefault("dataset_diagnostics", []).append(
                 {"code": "dataset_prepare_failed", "dataset": anchor_id,
                  "message": str(exc)})
             continue
         materialize_dataset(project, ctx, anchor_parent_id=parents.get(anchor_id),
-                            report=report)
+                            report=report,
+                            imported_attr_values=imported_attr_values)
         native_ds_contexts[anchor_id] = ctx
 
     # ---- regions ----------------------------------------------------------
@@ -673,6 +702,11 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         sz_raw = ref.get("StartZ")
         sy = int(sy_raw) if sy_raw not in (None, "") else None
         sz = int(sz_raw) if sz_raw not in (None, "") else None
+        if sid in failed_ds_anchors:
+            report["skipped_references"] += 1
+            ref_reasons["dataset_unavailable"] = \
+                ref_reasons.get("dataset_unavailable", 0) + 1
+            continue
         dsctx = native_ds_contexts.get(sid)
         if dsctx is not None:
             ts_created = _ts(ref.get("CreatedDate"))
@@ -686,7 +720,7 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                     report["skipped_references"] += 1
                     ref_reasons[reason] = ref_reasons.get(reason, 0) + 1
                     continue
-                project.execute(
+                cur = project.execute(
                     """INSERT OR IGNORE INTO coding_references
                        (id, code_id, source_id, region_id, ref_type, start_x, length_x,
                         start_y, length_y, start_z, cluster_id, of_x,
@@ -696,8 +730,11 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                      None, None, sz, ref.get("ClusterId"), None,
                      ts_created, ts_modified, cb, mb),
                 )
-                report["coding_references"] += 1
-                report["dataset_whole_column_references"] += 1
+                if cur.rowcount:
+                    report["coding_references"] += 1
+                    report["dataset_whole_column_references"] += 1
+                else:
+                    report["duplicate_references"] += 1
                 continue
             row_index = dsctx["row_by_native_id"].get(sy) if sy is not None else None
             col = dsctx["columns_by_ordinal"].get(sz) if sz is not None else None
@@ -712,28 +749,29 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                 cell = dsctx["cells"].get((row_index, col["ordinal"]))
                 if cell is None:
                     reason = "dataset_empty_cell"
-            if reason is None and cell is not None:
-                sx = int(ref.get("StartX") or 0)
-                lx = int(ref.get("LengthX") or 0)
-                ofx_raw = ref.get("OfX")
-                ofx = int(ofx_raw) if ofx_raw not in (None, "") else len(cell["text"])
-                cell_len = len(cell["text"])
-                if sx == 0 and ofx == cell_len and cell_len < lx <= cell_len + 16:
-                    # Native auto-code references may carry a small trailing
-                    # overhang beyond the cell while OfX records the true cell
-                    # length; the span unambiguously covers the whole cell.
-                    report["dataset_span_adjusted"] += 1
-                    lx = cell_len
-                if sx < 0 or lx <= 0 or sx + lx > cell_len:
-                    reason = "dataset_span_out_of_bounds"
-                elif ofx != cell_len:
-                    reason = "dataset_ofx_mismatch"
             if reason is not None or cell is None:
                 report["skipped_references"] += 1
                 ref_reasons[reason or "dataset_unresolved"] = \
                     ref_reasons.get(reason or "dataset_unresolved", 0) + 1
                 continue
-            project.execute(
+            try:
+                span = resolve_cell_span(
+                    cell["text"], start_x=ref.get("StartX"),
+                    length_x=ref.get("LengthX"), of_x=ref.get("OfX"))
+            except DatasetSpanError as exc:
+                report["skipped_references"] += 1
+                ref_reasons[exc.reason] = ref_reasons.get(exc.reason, 0) + 1
+                continue
+            sx = int(span["start_x"])
+            lx = int(span["length_x"])
+            ofx = span["of_x"]
+            if span["adjusted"]:
+                report["dataset_span_adjusted"] += 1
+                tgt_type = str(by_id.get(nid, {}).get("TypeId", "missing"))
+                adj_key = f"target_type_{tgt_type}:delta_4"
+                adjustments = report["dataset_span_adjustments"]
+                adjustments[adj_key] = adjustments.get(adj_key, 0) + 1
+            cur = project.execute(
                 """INSERT OR IGNORE INTO coding_references
                    (id, code_id, source_id, region_id, ref_type, start_x, length_x,
                     start_y, length_y, start_z, cluster_id, of_x,
@@ -741,12 +779,17 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (_guid(ref.get("Id")), nid, cell["source_id"], cell["region_id"],
                  "coding", sx, lx, row_index, 0, col["ordinal"],
-                 ref.get("ClusterId"), ofx, ts_created, ts_modified, cb, mb),
+                 ref.get("ClusterId"),
+                 ofx if ofx is not None else len(cell["text"]),
+                 ts_created, ts_modified, cb, mb),
             )
-            report["coding_references"] += 1
-            report["dataset_cell_references"] += 1
+            if cur.rowcount:
+                report["coding_references"] += 1
+                report["dataset_cell_references"] += 1
+            else:
+                report["duplicate_references"] += 1
             continue
-        project.execute(
+        cur = project.execute(
             """INSERT OR IGNORE INTO coding_references
                (id, code_id, source_id, region_id, ref_type, start_x, length_x,
                 start_y, length_y, start_z, cluster_id, of_x,
@@ -759,7 +802,10 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
              _ts(ref.get("CreatedDate")), _ts(ref.get("ModifiedDate")),
              user_ref(ref.get("CreatedBy")), user_ref(ref.get("ModifiedBy"))),
         )
-        report["coding_references"] += 1
+        if cur.rowcount:
+            report["coding_references"] += 1
+        else:
+            report["duplicate_references"] += 1
     report["skipped_reference_reasons"] = dict(sorted(ref_reasons.items()))
 
     # ---- relationships & links -------------------------------------------

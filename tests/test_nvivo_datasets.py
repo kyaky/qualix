@@ -336,3 +336,210 @@ def test_real_sample_dataset_gates(tmp_path):
         assert p.self_check()["ok"] is True
     finally:
         p.close()
+
+def _payload_with_attributes():
+    import copy
+    from qualix.namecodec import encode_text
+    payload = copy.deepcopy(_payload())
+    cls = _guid(2)
+    case, case2 = _guid(10), _guid(11)
+    attr = _guid(40)
+    note_attr = _guid(43)
+    score_vals = [_guid(41), _guid(42)]
+    note_val = _guid(44)
+    payload["items"].extend([
+        {"Id": attr, "TypeId": "20", "Name": encode_text("Score"),
+         "HierarchicalName": "Classifications\\Respondents\\Score",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": note_attr, "TypeId": "20", "Name": encode_text("Note"),
+         "HierarchicalName": "Classifications\\Respondents\\Note",
+         "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": score_vals[0], "TypeId": "21", "Name": encode_text("5"),
+         "HierarchicalName": "S", "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": score_vals[1], "TypeId": "21", "Name": encode_text("7"),
+         "HierarchicalName": "S", "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+        {"Id": note_val, "TypeId": "21", "Name": encode_text("keep me"),
+         "HierarchicalName": "N", "CreatedDate": "2023-01-01T00:00:00",
+         "ModifiedDate": "2023-01-01T00:00:00"},
+    ])
+    payload["extended_items"].extend([
+        {"Item_Id": attr,
+         "Properties": ('<Properties xmlns="http://qsr.com.au/XMLSchema.xsd">'
+                        '<Property Key="DataType" Value="1"/></Properties>')},
+    ])
+    payload["roles"].extend([
+        {"Item1_Id": attr, "TypeId": "13", "Item2_Id": cls, "Tag": 0},
+        {"Item1_Id": note_attr, "TypeId": "13", "Item2_Id": cls, "Tag": 1},
+        {"Item1_Id": attr, "TypeId": "6", "Item2_Id": score_vals[0], "Tag": 0},
+        {"Item1_Id": attr, "TypeId": "6", "Item2_Id": score_vals[1], "Tag": 1},
+        {"Item1_Id": note_attr, "TypeId": "6", "Item2_Id": note_val, "Tag": 0},
+        {"Item1_Id": case, "TypeId": "7", "Item2_Id": score_vals[0], "Tag": 0},
+        {"Item1_Id": case2, "TypeId": "7", "Item2_Id": score_vals[1], "Tag": 0},
+        {"Item1_Id": case, "TypeId": "7", "Item2_Id": note_val, "Tag": 0},
+    ])
+    payload["sources"][0]["MetaData"] = (
+        '<DatasetColumns xmlns="http://qsr.com.au/XMLSchema.xsd">'
+        '<Column><Property Key="DisplayName" Value="Respondent ID"/>'
+        '<Property Key="DisplayOrder" Value="0"/>'
+        '<Property Key="DataType" Value="String"/></Column>'
+        '<Column><Property Key="DisplayName" Value="Score"/>'
+        '<Property Key="DisplayOrder" Value="1"/>'
+        '<Property Key="DataType" Value="Integer"/></Column>'
+        '<Column><Property Key="DisplayName" Value="Answer"/>'
+        '<Property Key="DisplayOrder" Value="2"/>'
+        '<Property Key="DataType" Value="CodeableString"/></Column>'
+        "</DatasetColumns>")
+    payload["sources"][0]["LengthZ"] = "3"
+    entry = payload["datasets"][0]
+    entry["columns"] = ["RowId", "Column0", "Column1", "Column2", "ModifiedDate"]
+    entry["column_info"] = [
+        {"name": "RowId", "data_type": "int"},
+        {"name": "Column0", "data_type": "nvarchar"},
+        {"name": "Column1", "data_type": "int"},
+        {"name": "Column2", "data_type": "nvarchar"},
+        {"name": "ModifiedDate", "data_type": "datetime"},
+    ]
+    rows = [
+        {"RowId": 1, "Column0": "1001", "Column1": "5", "Column2": "Great service"},
+        {"RowId": 2, "Column0": "1002", "Column1": "7", "Column2": None},
+    ]
+    entry["rows"] = rows
+    entry["sample_rows"] = rows
+    # Cell references now target codable Column2.
+    for ref in payload["coding_references"]:
+        if ref.get("StartZ") == 1:
+            ref["StartZ"] = 2
+    return payload
+
+
+def test_typed_attributes_and_dataset_row_provenance(tmp_path):
+    p = Project.create(tmp_path / "attrs.qlx", "Attrs")
+    try:
+        rep = import_legacy_export(p, _payload_with_attributes())
+        assert rep["attributes_typed"] == 1
+        assert rep.get("attributes_special_value_fallback", 0) == 0
+        assert rep["dataset_row_attributes"] == 2
+        assert rep["dataset_direct_attribute_matches"] == 1
+        attrs = {r["name"]: r for r in p.query(
+            "SELECT name, data_type, id FROM attributes")}
+        assert attrs["Score"]["data_type"] == "integer"
+        assert attrs["Note"]["data_type"] == "text"
+        vals = {r["value_text"]: r for r in p.query(
+            "SELECT value_text, value_number, item_id FROM attribute_values")}
+        assert vals["5"]["value_number"] == 5.0
+        assert vals["7"]["value_number"] == 7.0
+        prov = [dict(r) for r in p.query(
+            "SELECT dataset_id, row_index, attribute_id, value_id "
+            "FROM dataset_row_attributes ORDER BY row_index")]
+        assert [r["row_index"] for r in prov] == [0, 1]
+        assert all(r["attribute_id"] == attrs["Score"]["id"] for r in prov)
+        diags = rep["dataset_diagnostics"]
+        assert any(d.get("code") == "dataset_attribute_provenance_incomplete"
+                   and d.get("count") == 1 for d in diags)
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+
+
+def test_withdrawal_removes_response_derived_value_but_keeps_case_and_unrelated(tmp_path):
+    from qualix.services import privacy
+    p = Project.create(tmp_path / "attrs-withdraw.qlx", "Withdraw")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        case_a, case_b = _guid(10), _guid(11)
+        resp = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 0")
+        resp2 = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 1")
+        # Keep case_a alive through a surviving explicit link to the other
+        # response so withdrawal must remove only response-derived values.
+        now = "2023-01-02T00:00:00Z"
+        p.execute(
+            "INSERT INTO case_source_links(id, case_id, source_id, link_kind, "
+            "created_at, modified_at) VALUES (?,?,?,?,?,?)",
+            ("link-keep-case", case_a, resp2, "whole", now, now))
+        privacy.withdraw_sources(p, [resp], reason="withdraw response")
+        assert p.scalar("SELECT COUNT(*) FROM items WHERE id = ?", (case_a,)) == 1
+        remaining = {(r["item_id"], r["value_text"]) for r in p.query(
+            "SELECT item_id, value_text FROM attribute_values")}
+        # Response-derived Score value for the withdrawn row is gone; the
+        # surviving case's unrelated Note value and the other row survive.
+        assert (case_a, "5") not in remaining
+        assert (case_b, "7") in remaining
+        assert (case_a, "keep me") in remaining
+        assert p.scalar("SELECT COUNT(*) FROM dataset_row_attributes") == 1
+        assert p.scalar("SELECT COUNT(*) FROM dataset_row_payloads") == 1
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+
+
+def test_resolve_cell_span_units_and_narrow_overhang():
+    from qualix.importers.nvp_datasets import DatasetSpanError, resolve_cell_span
+    plain = "abcdef"
+    assert resolve_cell_span(plain, start_x=1, length_x=2, of_x=6) == {
+        "start_x": 1, "length_x": 2, "unit": "cp", "adjusted": False, "of_x": 6}
+    # Verified +4 whole-cell overhang only when OfX is explicit and exact.
+    adj = resolve_cell_span(plain, start_x=0, length_x=10, of_x=6)
+    assert adj["adjusted"] is True and adj["length_x"] == 6
+    for bad_len, of_x in ((7, 6), (11, 6), (10, None)):
+        with pytest.raises(DatasetSpanError):
+            resolve_cell_span(plain, start_x=0, length_x=bad_len, of_x=of_x)
+    # Astral text: native UTF-16 boundaries convert to code points.
+    text = "a\U0001F600b"  # cp len 3, utf16 len 4
+    span = resolve_cell_span(text, start_x=1, length_x=2, of_x=4)
+    assert span["unit"] == "utf16"
+    assert text[span["start_x"]:span["start_x"] + span["length_x"]] == "\U0001F600"
+    # Missing OfX cannot distinguish units on astral text.
+    with pytest.raises(DatasetSpanError) as exc:
+        resolve_cell_span(text, start_x=0, length_x=1, of_x=None)
+    assert exc.value.reason == "dataset_offset_unit_ambiguous"
+    # Boundary splitting a surrogate pair is rejected.
+    with pytest.raises(DatasetSpanError) as exc:
+        resolve_cell_span(text, start_x=2, length_x=1, of_x=4)
+    assert exc.value.reason == "dataset_offset_splits_surrogate"
+
+
+def test_dataset_validation_failures_unavailable_or_unbound(tmp_path):
+    import copy
+    # Duplicate native RowId rejects the complete dataset; references do not
+    # fall through to the generic anchor importer.
+    bad = copy.deepcopy(_payload())
+    bad["datasets"][0]["rows"][1]["RowId"] = 1
+    p = Project.create(tmp_path / "dup-row.qlx", "Dup row")
+    try:
+        rep = import_legacy_export(p, bad)
+        assert rep["datasets_created"] == 0
+        assert rep["skipped_datasets"] == 1
+        assert rep["skipped_reference_reasons"].get("dataset_unavailable") == 3
+        assert p.scalar("SELECT COUNT(*) FROM datasets") == 0
+        assert p.scalar("SELECT COUNT(*) FROM coding_references") == 0
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+    # Duplicate respondent identifiers leave every occurrence unbound.
+    dup_id = copy.deepcopy(_payload())
+    dup_id["datasets"][0]["rows"][1]["Column0"] = "1001"
+    p = Project.create(tmp_path / "dup-id.qlx", "Dup id")
+    try:
+        rep = import_legacy_export(p, dup_id)
+        assert rep["dataset_duplicate_identifiers"] == 2
+        assert rep["dataset_cases_matched"] == 0
+        assert p.scalar("SELECT COUNT(*) FROM dataset_rows WHERE case_id IS NOT NULL") == 0
+    finally:
+        p.close()
+    # Missing classification membership never widens to all project cases.
+    no_members = copy.deepcopy(_payload())
+    no_members["roles"] = []
+    p = Project.create(tmp_path / "no-members.qlx", "No members")
+    try:
+        rep = import_legacy_export(p, no_members)
+        assert rep["dataset_cases_matched"] == 0
+        assert any(d.get("code") == "dataset_classification_members_missing"
+                   for d in rep["dataset_diagnostics"])
+        assert p.scalar("SELECT COUNT(*) FROM dataset_rows WHERE case_id IS NOT NULL") == 0
+    finally:
+        p.close()
+

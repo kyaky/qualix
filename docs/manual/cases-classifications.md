@@ -1,5 +1,7 @@
 # Cases, classifications & comparison
 
+**English** | [简体中文](../zh/manual/cases-classifications.md)
+
 Cases represent participants, sites, documents or other units of analysis.
 Classifications group typed attributes; attribute values can drive matrices,
 crosstabs and framework rows.
