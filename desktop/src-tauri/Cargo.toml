@@ -1,6 +1,6 @@
 [package]
 name = "qualix-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Qualix desktop shell (Tauri 2 + local Python engine)"
 authors = ["Qualix"]
 edition = "2021"

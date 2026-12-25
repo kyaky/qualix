@@ -44,8 +44,8 @@ Optional extras:
 
 ### Desktop (Windows)
 
-1. Install from the latest `Qualix_0.1.1_x64-setup.exe` (NSIS) or
-   `Qualix_0.1.1_x64_en-US.msi` release asset, or run the portable zip.
+1. Install from the latest `Qualix_0.1.2_x64-setup.exe` (NSIS) or
+   `Qualix_0.1.2_x64_en-US.msi` release asset, or run the portable zip.
 2. Launch **Qualix**. The shell starts the bundled engine on a free loopback
    port and opens the React workbench in a native 1440×900 window.
 3. First launch opens/creates a project in `Documents/qualix/study.qlx` unless
@@ -241,8 +241,7 @@ enum values and audit records are never translated.
 Coverage is incremental: navigation, overview, source import, coding, privacy,
 survey import, dataset grid and core classic workspace chrome are translated
 first; specialist panels that are not yet translated fall back to English.
-This selector ships in source builds after v0.1.1 and will be included in the
-next binary release; rebuild from source to use it with the v0.1.1 tag.
+This selector and native media extraction are included in v0.1.2.
 
 ## 9. Troubleshooting
 

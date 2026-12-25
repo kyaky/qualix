@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-25
+
 ### Added
 
 - Native media extraction for `.nvp` imports: the LocalDB bridge streams

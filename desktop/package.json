@@ -1,7 +1,7 @@
 {
   "name": "qualix-desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "qualix desktop shell (Tauri 2 + local Python engine)",
   "scripts": {
     "dev": "tauri dev",

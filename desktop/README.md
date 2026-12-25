@@ -74,8 +74,8 @@ npm run build     # sidecar + tauri build (release exe + NSIS/MSI installers)
 Outputs (Windows x64 verified):
 
 - `src-tauri/target/release/qualix-desktop.exe` (needs sibling `resources/qualix-engine.exe`);
-- `src-tauri/target/release/bundle/nsis/Qualix_0.1.1_x64-setup.exe`;
-- `src-tauri/target/release/bundle/msi/Qualix_0.1.1_x64_en-US.msi`.
+- `src-tauri/target/release/bundle/nsis/Qualix_0.1.2_x64-setup.exe`;
+- `src-tauri/target/release/bundle/msi/Qualix_0.1.2_x64_en-US.msi`.
 
 `npm run build:app` skips rebuilding the sidecar. Verified on Windows x64:
 
@@ -107,8 +107,8 @@ Users who trust the download can choose "More info" then "Run anyway", or verify
 the file first against `SHA256SUMS.txt` published with the release:
 
 ```powershell
-Get-FileHash .\Qualix_0.1.1_x64-setup.exe -Algorithm SHA256
-Get-FileHash .\qualix-0.1.1-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Qualix_0.1.2_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\qualix-0.1.2-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 Maintainers can sign a release with an Authenticode certificate:
