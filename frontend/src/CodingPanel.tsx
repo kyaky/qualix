@@ -238,7 +238,10 @@ export default function CodingPanel({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number; text: string } | null>(null);
   const [selectionStamp, setSelectionStamp] = useState<string | null>(null);
-  const pendingOpenRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingOpenRef = useRef<{
+    sourceId: string; start: number; end: number; nonce: number;
+  } | null>(null);
+  const appliedOpenNonceRef = useRef<number | null>(null);
   const readerTextRef = useRef<{ id: string; text: string } | null>(null);
   const [caretMode, setCaretMode] = useState(false);
   const [caret, setCaret] = useState<CaretState | null>(null);
@@ -333,6 +336,8 @@ export default function CodingPanel({
     setWorkspaceError(null);
     setActiveId(null);
     setCheckedCodes([]);
+    pendingOpenRef.current = null;
+    appliedOpenNonceRef.current = null;
     clearSensitive();
   }, [clearSensitive]);
 
@@ -478,7 +483,7 @@ export default function CodingPanel({
       detailStaleRef.current = false;
       setDetail(res);
       const pendingOpen = pendingOpenRef.current;
-      if (pendingOpen) {
+      if (pendingOpen && pendingOpen.sourceId === res.source.item_id) {
         const fullText = res.source.plain_text || "";
         const total = cpLength(fullText);
         const s = Math.max(0, Math.min(total, pendingOpen.start));
@@ -487,6 +492,8 @@ export default function CodingPanel({
           setSelection({ start: s, end: e, text: sliceCp(fullText, s, e) });
           setSelectionStamp(new Date().toISOString());
         }
+        pendingOpenRef.current = null;
+      } else if (pendingOpen && pendingOpen.sourceId !== res.source.item_id) {
         pendingOpenRef.current = null;
       }
       // A refresh may move/resize a reference while its Resize editor is
@@ -501,6 +508,9 @@ export default function CodingPanel({
         return cur;
       });
     } catch (e) {
+      if (pendingOpenRef.current && pendingOpenRef.current.sourceId === sourceId) {
+        pendingOpenRef.current = null;
+      }
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) {
         handlePrivacyConflict(e, startRev, startGen);
         return;
@@ -941,12 +951,19 @@ export default function CodingPanel({
 
   useEffect(() => {
     if (!active || !openRequest) return;
-    pendingOpenRef.current = { start: openRequest.start, end: openRequest.end };
+    // Consume each request nonce exactly once (returning to the Coding tab
+    // must not replay an earlier deep link).
+    if (appliedOpenNonceRef.current === openRequest.nonce) return;
+    appliedOpenNonceRef.current = openRequest.nonce;
+    pendingOpenRef.current = {
+      sourceId: openRequest.sourceId, start: openRequest.start,
+      end: openRequest.end, nonce: openRequest.nonce,
+    };
     if (activeId !== openRequest.sourceId) {
       openSource(openRequest.sourceId);
       return;
     }
-    if (detail) {
+    if (detail && detail.source.item_id === openRequest.sourceId) {
       const fullText = detail.source.plain_text || "";
       const total = cpLength(fullText);
       const s = Math.max(0, Math.min(total, openRequest.start));

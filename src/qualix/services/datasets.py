@@ -1381,33 +1381,12 @@ def _grid_truncate(masker: Any, value: str, max_cp: int = 256) -> tuple[str, boo
     return masked[:max_cp], True
 
 
-def _grid_consent_mode(project: Project, source_id: str | None,
-                       case_id: str | None, now: str) -> str:
-    """Return consented / not_recorded / pending / declined / expired / restricted."""
+def _consent_mode_from_rows(rows: list[Any], now: str) -> str:
+    """Classify batched consent rows for one response/case pair."""
     from . import privacy as privacy_svc
-    rows: dict[str, Any] = {}
-    if source_id:
-        for r in project.query(
-                """SELECT c.* FROM consent_records c
-                   JOIN source_consents sc ON sc.consent_id = c.id
-                   WHERE sc.source_id = ?""", (source_id,)):
-            rows[r["id"]] = r
-    if case_id:
-        for r in project.query(
-                """SELECT c.* FROM consent_records c
-                   JOIN consent_cases cc ON cc.consent_id = c.id
-                   WHERE cc.case_id = ?""", (case_id,)):
-            rows[r["id"]] = r
     if not rows:
         return "not_recorded"
-
-    def active(row: Any) -> bool:
-        if row["status"] != "granted":
-            return False
-        exp = row["expires_at"]
-        return not (exp and str(exp) <= now)
-
-    active_rows = [r for r in rows.values() if active(r)]
+    active_rows = [r for r in rows if privacy_svc._consent_active(r, now)]
     if active_rows:
         for r in active_rows:
             try:
@@ -1417,12 +1396,16 @@ def _grid_consent_mode(project: Project, source_id: str | None,
             if "analysis" in purposes:
                 return "consented"
         return "restricted"
-    if any(r["status"] == "pending" for r in rows.values()):
+    if any(r["status"] == "pending" for r in rows):
         return "pending"
-    if any(r["status"] == "granted" and r["expires_at"]
-           and str(r["expires_at"]) <= now for r in rows.values()):
+    if any(r["status"] == "granted"
+           and privacy_svc._is_expired(r["expires_at"], now) for r in rows):
         return "expired"
     return "declined"
+
+
+def _grid_scalar(value: Any) -> bool:
+    return value is None or isinstance(value, (str, int, float, bool))
 
 
 def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
@@ -1443,8 +1426,8 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
     offset = int(offset)
     if limit < 1 or limit > 200:
         raise ValueError("limit must be between 1 and 200")
-    if offset < 0:
-        raise ValueError("offset must be non-negative")
+    if offset < 0 or offset > 2_147_483_647:
+        raise ValueError("offset out of supported range")
     base = {
         "source_id": source_id, "layout": dataset["layout"],
         "supported": False, "columns": [], "rows": [],
@@ -1476,7 +1459,8 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
         "ORDER BY row_index LIMIT ? OFFSET ?",
         (source_id, limit, offset))]
     indices = [int(r["row_index"]) for r in page_rows]
-    source_ids = sorted({r["source_id"] for r in page_rows if r.get("source_id")})
+    case_ids_page = sorted({r["case_id"] for r in page_rows if r.get("case_id")})
+    # Batch-load payload snapshots with strict scalar element validation.
     payloads: dict[int, list[Any] | None] = {}
     if indices:
         ph = ",".join("?" for _ in indices)
@@ -1489,16 +1473,82 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
             except (TypeError, ValueError):
                 parsed = None
             payloads[int(r["row_index"])] = (
-                parsed if isinstance(parsed, list) and len(parsed) > max_ordinal
-                else None)
-    # Batch-load live cell regions and grouped reference counts for this page.
-    cells_by_row: dict[tuple[int, int], dict[str, Any]] = {}
-    if source_ids:
-        phs = ",".join("?" for _ in source_ids)
+                parsed if isinstance(parsed, list)
+                and len(parsed) > max_ordinal
+                and all(_grid_scalar(v) for v in parsed) else None)
+    # Batch-load live sources and validate row ownership from source metadata.
+    source_rows: dict[str, dict[str, Any]] = {}
+    page_source_ids = sorted({r["source_id"] for r in page_rows if r.get("source_id")})
+    if page_source_ids:
+        phs = ",".join("?" for _ in page_source_ids)
+        for s in project.query(
+                f"SELECT s.item_id, s.plain_text, s.metadata, s.format, "
+                f"i.name, i.type FROM sources s JOIN items i ON i.id = s.item_id "
+                f"WHERE s.item_id IN ({phs})", page_source_ids):
+            source_rows[s["item_id"]] = dict(s)
+    case_rows: dict[str, dict[str, Any]] = {}
+    if case_ids_page:
+        phc = ",".join("?" for _ in case_ids_page)
+        for c in project.query(
+                f"SELECT id, type, name FROM items WHERE id IN ({phc})",
+                case_ids_page):
+            case_rows[c["id"]] = dict(c)
+    ownership_ok: dict[int, bool] = {}
+    for pr in page_rows:
+        ri = int(pr["row_index"])
+        src_id = pr.get("source_id")
+        ok = bool(src_id) and src_id in source_rows \
+            and source_rows[src_id].get("type") == "source"
+        if ok:
+            try:
+                meta = json.loads(source_rows[src_id]["metadata"] or "{}")
+            except (TypeError, ValueError):
+                meta = None
+            try:
+                meta_row = int(meta.get("row_index")) if isinstance(meta, dict) \
+                    and meta.get("row_index") is not None else None
+            except (TypeError, ValueError):
+                meta_row = None
+            ok = (isinstance(meta, dict) and meta.get("dataset_id") == source_id
+                  and meta_row == ri)
+        if ok and pr.get("case_id"):
+            crow = case_rows.get(pr["case_id"])
+            ok = bool(crow and crow.get("type") == "case")
+        ownership_ok[ri] = ok
+    valid_source_ids = sorted({pr["source_id"] for pr in page_rows
+                               if ownership_ok[int(pr["row_index"])]
+                               and pr.get("source_id")})
+    valid_case_ids = sorted({pr["case_id"] for pr in page_rows
+                             if ownership_ok[int(pr["row_index"])]
+                             and pr.get("case_id")})
+    # Batch-load consent links for valid page identities (no per-row queries).
+    consents_by_source: dict[str, list[dict[str, Any]]] = {}
+    consents_by_case: dict[str, list[dict[str, Any]]] = {}
+    if valid_source_ids:
+        phs = ",".join("?" for _ in valid_source_ids)
+        for r in project.query(
+                f"""SELECT sc.source_id AS link_id, c.* FROM source_consents sc
+                    JOIN consent_records c ON c.id = sc.consent_id
+                    WHERE sc.source_id IN ({phs})""", valid_source_ids):
+            consents_by_source.setdefault(r["link_id"], []).append(dict(r))
+    if valid_case_ids:
+        phc = ",".join("?" for _ in valid_case_ids)
+        for r in project.query(
+                f"""SELECT cc.case_id AS link_id, c.* FROM consent_cases cc
+                    JOIN consent_records c ON c.id = cc.consent_id
+                    WHERE cc.case_id IN ({phc})""", valid_case_ids):
+            consents_by_case.setdefault(r["link_id"], []).append(dict(r))
+    # Batch-load live cell regions for the page sources; detect duplicates and
+    # validate each region against the current source text span.
+    cells_by_key: dict[tuple[str, int, int], dict[str, Any]] = {}
+    ambiguous_keys: set[tuple[str, int, int]] = set()
+    invalid_keys: set[tuple[str, int, int]] = set()
+    if valid_source_ids:
+        phs = ",".join("?" for _ in valid_source_ids)
         for reg in project.query(
-                f"SELECT id, source_id, start_x, length_x, start_y, start_z, "
+                f"SELECT source_id, id, start_x, length_x, start_y, start_z, "
                 f"text, properties FROM regions WHERE kind = 'cell' "
-                f"AND source_id IN ({phs})", source_ids):
+                f"AND source_id IN ({phs})", valid_source_ids):
             try:
                 props = json.loads(reg["properties"] or "{}")
             except (TypeError, ValueError):
@@ -1508,44 +1558,60 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
             ri = props.get("row_index", reg["start_y"])
             co = props.get("column_ordinal", reg["start_z"])
             try:
-                key = (int(ri), int(co))
+                ri = int(ri)
+                co = int(co)
             except (TypeError, ValueError):
                 continue
-            cells_by_row.setdefault(key, {
+            key = (reg["source_id"], ri, co)
+            if key in cells_by_key or key in ambiguous_keys:
+                ambiguous_keys.add(key)
+                cells_by_key.pop(key, None)
+                continue
+            start_x = int(reg["start_x"] or 0)
+            length_x = int(reg["length_x"] or 0)
+            plain = source_rows.get(reg["source_id"], {}).get("plain_text") or ""
+            text = reg["text"] or ""
+            if (start_x < 0 or length_x <= 0
+                    or start_x + length_x > len(plain)
+                    or plain[start_x:start_x + length_x] != text):
+                invalid_keys.add(key)
+                continue
+            cells_by_key[key] = {
                 "region_id": reg["id"], "source_id": reg["source_id"],
-                "start_x": int(reg["start_x"] or 0),
-                "length_x": int(reg["length_x"] or 0),
-                "text": reg["text"] or "",
-            })
+                "start_x": start_x, "length_x": length_x, "text": text,
+            }
     ref_counts: dict[str, dict[str, int]] = {}
-    region_ids = sorted({c["region_id"] for c in cells_by_row.values()})
-    if region_ids:
-        phr = ",".join("?" for _ in region_ids)
+    if valid_source_ids:
+        phs = ",".join("?" for _ in valid_source_ids)
         for r in project.query(
                 f"""SELECT r.region_id,
                            SUM(CASE WHEN i.type = 'code' THEN 1 ELSE 0 END) AS code_refs,
                            SUM(CASE WHEN i.type = 'case' THEN 1 ELSE 0 END) AS case_refs
-                    FROM coding_references r JOIN items i ON i.id = r.code_id
-                    WHERE r.region_id IN ({phr})
-                    GROUP BY r.region_id""", region_ids):
+                    FROM coding_references r
+                    JOIN regions reg ON reg.id = r.region_id AND reg.kind = 'cell'
+                    JOIN items i ON i.id = r.code_id
+                    WHERE reg.source_id IN ({phs})
+                    GROUP BY r.region_id""", valid_source_ids):
             ref_counts[r["region_id"]] = {
                 "code_refs": int(r["code_refs"] or 0),
                 "case_refs": int(r["case_refs"] or 0)}
-    live_sources = set()
-    if source_ids:
-        phs = ",".join("?" for _ in source_ids)
-        live_sources = {r["item_id"] for r in project.query(
-            f"SELECT item_id FROM sources WHERE item_id IN ({phs})", source_ids)}
     out_rows: list[dict[str, Any]] = []
     for r in page_rows:
         row_index = int(r["row_index"])
-        src_id = r.get("source_id")
-        case_id = r.get("case_id")
-        mode = _grid_consent_mode(project, src_id, case_id, now_ts)
-        if not src_id or src_id not in live_sources:
+        raw_src_id = r.get("source_id")
+        raw_case_id = r.get("case_id")
+        consistent = ownership_ok[row_index]
+        src_id = raw_src_id if consistent else None
+        case_id = raw_case_id if consistent else None
+        if not consistent:
             mode = "unavailable"
-        nav_allowed = mode in ("consented", "not_recorded") and bool(src_id)
-        payload = payloads.get(row_index)
+        else:
+            mode = _consent_mode_from_rows(
+                consents_by_source.get(src_id, [])
+                + consents_by_case.get(case_id, []), now_ts)
+        nav_allowed = bool(consistent and src_id) and mode in (
+            "consented", "not_recorded")
+        payload = payloads.get(row_index) if consistent else None
         row_cells: list[dict[str, Any]] = []
         for c in columns:
             ordinal = int(c["ordinal"])
@@ -1553,15 +1619,18 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
                 "ordinal": ordinal, "state": "unavailable",
                 "display_value": "", "truncated": False,
             }
-            if id_col is not None and ordinal == int(id_col):
+            if not consistent or mode == "unavailable":
+                cell["state"] = "unavailable"
+            elif id_col is not None and ordinal == int(id_col):
                 cell["state"] = "restricted"
             elif mode in ("pending", "declined", "expired", "restricted"):
                 cell["state"] = "restricted"
-            elif mode == "unavailable":
-                cell["state"] = "unavailable"
             elif c["role"] == "codable":
-                live = cells_by_row.get((row_index, ordinal))
-                if live and live["source_id"] == src_id:
+                key = (src_id, row_index, ordinal)
+                live = cells_by_key.get(key)
+                if key in ambiguous_keys or key in invalid_keys:
+                    cell["state"] = "unavailable"
+                elif live is not None:
                     disp, trunc = _grid_truncate(masker, live["text"])
                     refs = ref_counts.get(live["region_id"], {})
                     cell.update({
@@ -1573,36 +1642,34 @@ def dataset_grid(project: Project, source_id: str, *, limit: int = 50,
                         "navigation_allowed": nav_allowed,
                     })
                 else:
-                    raw = payload[ordinal] if payload is not None else None
-                    if raw is None:
-                        cell["state"] = "null"
-                    elif str(raw) == "":
-                        cell["state"] = "empty"
-                    else:
-                        cell["state"] = "unavailable"
+                    # No live evidence: never synthesize null/empty from a
+                    # private snapshot for codable cells.
+                    cell["state"] = "unavailable"
             else:  # classifying or ignore
                 if mode == "consented" and payload is not None:
                     raw = payload[ordinal]
                     if raw is None:
                         cell["state"] = "null"
-                    elif str(raw) == "":
+                    elif raw == "":
                         cell["state"] = "empty"
+                    elif not _grid_scalar(raw):
+                        cell["state"] = "unavailable"
                     else:
                         disp, trunc = _grid_truncate(masker, str(raw))
                         cell.update({"state": "value", "display_value": disp,
                                      "truncated": trunc})
+                elif mode == "not_recorded":
+                    cell["state"] = "restricted"
                 else:
-                    # No consent: snapshot-derived values are withheld.
-                    cell["state"] = ("restricted" if mode == "not_recorded"
-                                     else "unavailable")
+                    cell["state"] = "unavailable"
             row_cells.append(cell)
         out_rows.append({
             "row_index": row_index,
             "label": f"Row {row_index + 1}",
             "row_mode": mode,
             "navigation_allowed": nav_allowed,
-            "source_id": src_id if (nav_allowed or mode == "unavailable") else None,
-            "case_id": case_id if (nav_allowed or mode == "unavailable") else None,
+            "source_id": src_id if nav_allowed else None,
+            "case_id": case_id if nav_allowed else None,
             "cells": row_cells,
         })
     out_cols = [{

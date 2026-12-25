@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiV1, type DatasetGrid, type DatasetGridCell, type DatasetGridColumn } from "./api";
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
   onOpenResponse: (sourceId: string, regionId: string, lengthX: number) => void;
   onOpenInCoding: (sourceId: string, start: number, end: number) => void;
   onOpenCase?: (caseId: string) => void;
+  onPrivacyAdopted?: (revision: number) => void;
 }
 
 const PAGE = 50;
@@ -29,6 +30,7 @@ function roleLabel(col: DatasetGridColumn): string {
 
 export default function DatasetPanel({
   sourceId, privacyRevision, refreshKey, onOpenResponse, onOpenInCoding, onOpenCase,
+  onPrivacyAdopted,
 }: Props) {
   const [data, setData] = useState<DatasetGrid | null>(null);
   const [offset, setOffset] = useState(0);
@@ -37,6 +39,8 @@ export default function DatasetPanel({
   const [reloadTick, setReloadTick] = useState(0);
   const seqRef = useRef(0);
   const revRef = useRef(privacyRevision);
+  const onPrivacyAdoptedRef = useRef(onPrivacyAdopted);
+  onPrivacyAdoptedRef.current = onPrivacyAdopted;
 
   useEffect(() => {
     if (revRef.current !== privacyRevision) {
@@ -61,9 +65,21 @@ export default function DatasetPanel({
     apiV1.datasetGrid(sourceId, PAGE, offset)
       .then((res) => {
         if (!alive || mySeq !== seqRef.current) return;
-        // A withdrawal happened while this page was in flight: never show it.
-        if (typeof res.privacy_revision === "number" && res.privacy_revision > privacyRevision) {
+        // Require an exact privacy revision match.  A newer revision is
+        // propagated to the parent invalidation flow; older/missing values are
+        // treated as stale and never rendered.
+        if (typeof res.privacy_revision !== "number") {
           setData(null);
+          setError("Could not confirm the privacy state for this dataset.");
+          return;
+        }
+        if (res.privacy_revision !== privacyRevision) {
+          setData(null);
+          if (res.privacy_revision > privacyRevision) {
+            onPrivacyAdoptedRef.current?.(res.privacy_revision);
+          } else {
+            setError("Privacy state changed; reload before viewing dataset rows.");
+          }
           return;
         }
         setData(res);
@@ -81,6 +97,10 @@ export default function DatasetPanel({
   }, [sourceId, offset, privacyRevision, refreshKey, reloadTick]);
 
   const retry = useCallback(() => setReloadTick((v) => v + 1), []);
+  const colByOrdinal = useMemo(
+    () => new Map((data?.columns || []).map((c) => [c.ordinal, c])),
+    [data],
+  );
 
   if (error) {
     return (
@@ -151,13 +171,13 @@ export default function DatasetPanel({
                     {row.row_mode !== "consented" && row.row_mode !== "not_recorded" && (
                       <span className="dataset-badge row-mode">{row.row_mode}</span>
                     )}
-                    {row.case_id && onOpenCase && (
+                    {row.case_id && row.navigation_allowed && onOpenCase && (
                       <button className="dataset-link" title={`Open case ${row.case_id}`}
                         onClick={() => onOpenCase(row.case_id as string)}>Case</button>
                     )}
                   </th>
                   {row.cells.map((cell) => {
-                    const col = data.columns.find((c) => c.ordinal === cell.ordinal);
+                    const col = colByOrdinal.get(cell.ordinal);
                     const canOpen = cell.state === "value" && cell.navigation_allowed
                       && Boolean(cell.region_id) && Boolean(row.source_id);
                     const isCodable = col?.role === "codable";
@@ -183,7 +203,7 @@ export default function DatasetPanel({
                             {(isCodable || (cell.code_refs ?? 0) > 0 || (cell.case_refs ?? 0) > 0) && (
                               <span className="dataset-refs">
                                 {(cell.code_refs ?? 0) > 0 && (
-                                  <span className="dataset-badge code-refs" title="Code references">
+                                  <span className="dataset-badge code-refs" title="Region-bound code references">
                                     {cell.code_refs} code
                                   </span>
                                 )}

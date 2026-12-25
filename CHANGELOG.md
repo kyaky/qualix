@@ -45,6 +45,17 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 - Reader coordinate fixes: code-point bounds in Sources highlighting, projected
   tooltip offsets, focus boundary segmentation and region-scoped
   `selected_text` validation.
+- Dataset grid audit fixes (Codex high): validate response/case ownership from
+  source metadata before consent or projection (prevents cross-row consent),
+  require an exact privacy revision and propagate newer revisions to the
+  parent invalidation flow, consume Coding deep links once per source/nonce
+  and cancel them on navigation/error/privacy reset, reconcile region text
+  against the current source span (and mark duplicate/ambiguous regions
+  unavailable), preserve the document reader for non-per-response layouts,
+  project region-local focus separately for the full document, batch consent
+  queries, avoid wide-page SQL variable limits, cap offsets, validate snapshot
+  scalar shapes, suppress row source/case IDs whenever navigation is disabled,
+  and forward `region_id` in batch selected-text validation.
 - Dataset grid: `GET /api/v1/datasets/{source_id}/grid` privacy-aware projection
   (Server `Cache-Control: no-store`, masked previews, identifier suppression,
   consent-state restrictions, pagination, live region evidence, per-cell code

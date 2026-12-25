@@ -333,6 +333,20 @@ def test_real_sample_dataset_gates(tmp_path):
         anchor = p.scalar("SELECT source_id FROM datasets")
         scoped = queries.sources_for_scope(p, [anchor])
         assert len(scoped) == 519
+        grid = datasets.dataset_grid(p, anchor, limit=50)
+        assert grid["supported"] is True and grid["total_rows"] == 519
+        assert len(grid["columns"]) == 25
+        assert len(grid["rows"]) == 50 and grid["has_more"] is True
+        cols = {c["ordinal"]: c for c in grid["columns"]}
+        assert cols[0]["is_identifier"] is True
+        assert cols[15]["role"] == "codable"
+        assert cols[15]["whole_column_refs"] == 1
+        row0 = grid["rows"][0]
+        assert row0["row_mode"] == "not_recorded"
+        assert row0["navigation_allowed"] is True
+        cell15 = [c for c in row0["cells"] if c["ordinal"] == 15][0]
+        assert cell15["state"] == "value" and cell15["display_value"]
+        assert cell15["code_refs"] >= 0 and cell15["case_refs"] >= 0
         assert p.self_check()["ok"] is True
     finally:
         p.close()
@@ -651,3 +665,81 @@ def test_dataset_grid_api_is_no_store_and_paginated(tmp_path):
     assert r2.status_code == 200
     assert [row["row_index"] for row in r2.json()["rows"]] == [1]
     assert client.get(f"/api/v1/datasets/{anchor}/grid?limit=500").status_code == 400
+
+def test_dataset_grid_rejects_inconsistent_row_mapping_under_other_consent(tmp_path):
+    from qualix.services import datasets as datasets_svc, privacy
+    p = Project.create(tmp_path / "grid-consent-owner.qlx", "Grid owner")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        resp1 = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 1")
+        privacy.create_consent(
+            p, participant_code="P99", purposes=["analysis"], source_ids=[resp1])
+        # Corrupt row 0 to point at row 1's response: its own snapshot value
+        # must not be revealed under another respondent's consent.
+        p.execute("UPDATE dataset_rows SET source_id = ? WHERE dataset_id = ? "
+                  "AND row_index = 0", (resp1, anchor))
+        grid = datasets_svc.dataset_grid(p, anchor)
+        row0 = grid["rows"][0]
+        assert row0["row_mode"] == "unavailable"
+        assert row0["navigation_allowed"] is False
+        assert row0["source_id"] is None and row0["case_id"] is None
+        assert all(c["state"] == "unavailable" for c in row0["cells"])
+        assert "5" not in [c["display_value"] for c in row0["cells"]]
+        assert p.self_check()["ok"] is True
+    finally:
+        p.close()
+
+
+def test_dataset_grid_changed_text_duplicate_regions_and_limits(tmp_path):
+    from qualix.services import datasets as datasets_svc
+    p = Project.create(tmp_path / "grid-edge.qlx", "Grid edge")
+    try:
+        import_legacy_export(p, _payload_with_attributes())
+        anchor = p.scalar("SELECT source_id FROM datasets")
+        resp0 = p.scalar("SELECT source_id FROM dataset_rows WHERE row_index = 0")
+        # Forced source edit makes the stored cell region inconsistent.
+        p.execute("UPDATE sources SET plain_text = ? WHERE item_id = ?",
+                  ("Other opinion answer", resp0))
+        grid = datasets_svc.dataset_grid(p, anchor)
+        row0 = grid["rows"][0]
+        codable = [c for c in row0["cells"] if c["ordinal"] == 2][0]
+        assert codable["state"] == "unavailable"
+        assert codable["display_value"] == ""
+        # Oversized offsets are rejected instead of reaching SQLite.
+        with pytest.raises(ValueError):
+            datasets_svc.dataset_grid(p, anchor, offset=2 ** 70)
+        with pytest.raises(ValueError):
+            datasets_svc.dataset_grid(p, anchor, limit=0)
+        # A missing source binding leaves the row unavailable without links.
+        p.execute("UPDATE dataset_rows SET source_id = NULL WHERE dataset_id = ? "
+                  "AND row_index = 1", (anchor,))
+        grid = datasets_svc.dataset_grid(p, anchor)
+        row1 = grid["rows"][1]
+        assert row1["row_mode"] == "unavailable"
+        assert row1["source_id"] is None and row1["case_id"] is None
+        assert all(c["state"] == "unavailable" for c in row1["cells"])
+    finally:
+        p.close()
+    # Duplicate cell regions with identical coordinates make that cell
+    # ambiguous instead of racing on SQLite scan order.
+    p2 = Project.create(tmp_path / "grid-dup-region.qlx", "Grid dup")
+    try:
+        import_legacy_export(p2, _payload_with_attributes())
+        anchor = p2.scalar("SELECT source_id FROM datasets")
+        reg = p2.query_one(
+            "SELECT * FROM regions WHERE kind = 'cell' "
+            "AND source_id = (SELECT source_id FROM dataset_rows WHERE row_index = 0)")
+        p2.execute(
+            "INSERT INTO regions(id, source_id, ordinal, kind, start_x, length_x, "
+            "start_y, length_y, start_z, text, properties, entire, created_at, "
+            "modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("dup-cell-region", reg["source_id"], 99, "cell", reg["start_x"],
+             reg["length_x"], reg["start_y"], reg["length_y"], reg["start_z"],
+             reg["text"], reg["properties"], 0, reg["created_at"], reg["modified_at"]))
+        grid = datasets_svc.dataset_grid(p2, anchor)
+        codable = [c for c in grid["rows"][0]["cells"] if c["ordinal"] == 2][0]
+        assert codable["state"] == "unavailable"
+    finally:
+        p2.close()
+

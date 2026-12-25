@@ -2190,10 +2190,7 @@ export default function App() {
                 </div>
               </aside>
 
-              <section
-                className={`reader-pane${(activeSource?.source.format === "dataset" || activeSource?.source.metadata?.dataset === true) ? " dataset-mode" : ""}`}
-                data-source-format={activeSource ? String(activeSource.source.format) : "none"}
-              >
+              <section className={`reader-pane${(activeSource?.source.format === "dataset" || activeSource?.source.metadata?.dataset === true) && activeSource?.source.metadata?.layout === "per_response" ? " dataset-mode" : ""}`}>
                 {!activeSource ? (
                   <EmptyState
                     icon="book"
@@ -2255,14 +2252,23 @@ export default function App() {
                       </div>
                     </div>
 
-                    {(activeSource.source.format === "dataset" || activeSource.source.metadata?.dataset === true) && (
+                    {(activeSource.source.format === "dataset" || activeSource.source.metadata?.dataset === true) && activeSource.source.metadata?.layout === "per_response" && (
                       <DatasetPanel
                         sourceId={activeSource.source.item_id}
-                        privacyRevision={project?.privacy_revision ?? 0}
+                        privacyRevision={Math.max(project?.privacy_revision ?? 0, observedPrivacyRevision)}
                         refreshKey={refreshToken}
                         onOpenResponse={openDatasetCell}
                         onOpenInCoding={openDatasetCellInCoding}
                         onOpenCase={openDatasetCase}
+                        onPrivacyAdopted={(rev) => {
+                          if (rev > privacyWatermarkRef.current) {
+                            privacyWatermarkRef.current = rev;
+                            privacyGenerationRef.current += 1;
+                            setObservedPrivacyRevision((prev) => Math.max(prev, rev));
+                            invalidatePrivacyRequests();
+                            void fetchProject();
+                          }
+                        }}
                       />
                     )}
 
@@ -2490,7 +2496,20 @@ export default function App() {
                           activeSource.source.plain_text || "",
                           activeSource.references,
                           activeSource.annotations,
-                          searchFocus?.sourceId === activeSource.source.item_id ? searchFocus : null,
+                          (() => {
+                            if (searchFocus?.sourceId !== activeSource.source.item_id) return null;
+                            if (searchFocus.regionId) {
+                              const region = (activeSource.regions || []).find(
+                                (r) => r.id === searchFocus.regionId);
+                              if (region) {
+                                return {
+                                  start: region.start_x + searchFocus.start,
+                                  end: region.start_x + searchFocus.end,
+                                };
+                              }
+                            }
+                            return searchFocus;
+                          })(),
                           codeColors,
                           caretMode ? caret : null,
                         )}

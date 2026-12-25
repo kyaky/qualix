@@ -2462,7 +2462,7 @@ async def api_reference_batch(proj: Project, request: Request, app: WebApp):
             raise ValueError(f"created_by user not found: {created_by!r}")
     _validate_selected_text(
         proj, source_id, data["start_x"], data["length_x"],
-        data.get("selected_text"))
+        data.get("selected_text"), region_id=region_id)
     if data.get("whole_source"):
         text = sources_svc.get_text(proj, source_id) or ""
         if (data["start_x"] != 0 or data["length_x"] != len(text)):

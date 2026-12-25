@@ -87,7 +87,7 @@
 
 ### 数据集网格
 
-原生调查数据集可在注重隐私的**数据集网格**中打开：服务端分页的行与列、codable/classifying 标记、单元格级 code/case 引用计数、结构化整列引用、按同意状态限制的脱敏预览，以及一键跳转到精确的受访者原文或 Coding 工作区。
+原生调查数据集可在注重隐私的**数据集网格**中打开：服务端分页的行、codable/classifying 标记、单元格级 region-bound code/case 引用计数、结构化整列引用、按同意状态限制的脱敏预览，以及一键跳转到精确的受访者原文或 Coding 工作区。
 
 ![数据集网格](docs/screenshots/dataset-grid.png)
 

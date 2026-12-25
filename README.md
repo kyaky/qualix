@@ -105,8 +105,8 @@ Reports) ships alongside the modern workbench:
 
 ### Dataset grid
 
-Native survey datasets open in a privacy-aware **dataset grid**: server-paginated rows and
-columns, codable/classifying badges, per-cell code and case reference counts, structural
+Native survey datasets open in a privacy-aware **dataset grid**: server-paginated rows,
+codable/classifying badges, per-cell region-bound code and case reference counts, structural
 whole-column references, masked previews gated by consent state, and one-click jumps to the exact
 response passage or into the Coding workspace.
 
