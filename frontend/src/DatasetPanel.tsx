@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiV1, type DatasetGrid, type DatasetGridCell, type DatasetGridColumn } from "./api";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
 
 export interface DatasetGridViewState {
   offset: number;
@@ -25,18 +26,20 @@ interface Props {
 const PAGE = 50;
 const COLUMN_PAGE = 12;
 
-function stateLabel(cell: DatasetGridCell): string {
-  if (cell.state === "empty") return "empty";
-  if (cell.state === "null") return "null";
-  if (cell.state === "restricted") return "Restricted";
-  if (cell.state === "unavailable") return "Unavailable";
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
+
+function stateLabel(cell: DatasetGridCell, t: Translate): string {
+  if (cell.state === "empty") return t("dataset.state.empty");
+  if (cell.state === "null") return t("dataset.state.null");
+  if (cell.state === "restricted") return t("dataset.state.restricted");
+  if (cell.state === "unavailable") return t("dataset.state.unavailable");
   return cell.display_value + (cell.truncated ? "…" : "");
 }
 
-function roleLabel(col: DatasetGridColumn): string {
-  if (col.is_identifier) return "identifier";
-  if (col.role === "codable") return "codable";
-  if (col.role === "classifying") return "classifying";
+function roleLabel(col: DatasetGridColumn, t: Translate): string {
+  if (col.is_identifier) return t("dataset.role.identifier");
+  if (col.role === "codable") return t("dataset.role.codable");
+  if (col.role === "classifying") return t("dataset.role.classifying");
   return col.role;
 }
 
@@ -45,6 +48,7 @@ export default function DatasetPanel({
   onViewStateChange, onOpenResponse, onOpenInCoding, onOpenCase,
   onPrivacyAdopted,
 }: Props) {
+  const { t } = useI18n();
   const [data, setData] = useState<DatasetGrid | null>(null);
   const [offset, setOffset] = useState(initialView?.offset ?? 0);
   const [columnOffset, setColumnOffset] = useState(initialView?.columnOffset ?? 0);
@@ -117,7 +121,7 @@ export default function DatasetPanel({
         if (!alive || mySeq !== seqRef.current) return;
         if (typeof res.privacy_revision !== "number") {
           setData(null);
-          setError("Could not confirm the privacy state for this dataset.");
+          setError(t("dataset.privacyUnknown"));
           return;
         }
         if (res.privacy_revision !== privacyRevision) {
@@ -125,7 +129,7 @@ export default function DatasetPanel({
           if (res.privacy_revision > privacyRevision) {
             onPrivacyAdoptedRef.current?.(res.privacy_revision);
           } else {
-            setError("Privacy state changed; reload before viewing dataset rows.");
+            setError(t("dataset.privacyChanged"));
           }
           return;
         }
@@ -134,7 +138,7 @@ export default function DatasetPanel({
       .catch((e) => {
         if (alive && mySeq === seqRef.current) {
           setData(null);
-          setError(e instanceof Error ? e.message : "Could not load dataset");
+          setError(e instanceof Error ? e.message : t("dataset.loadError"));
         }
       })
       .finally(() => {
@@ -165,20 +169,19 @@ export default function DatasetPanel({
     return (
       <div className="dataset-panel card">
         <p className="notice error" role="alert">{error}</p>
-        <button className="btn ghost compact" onClick={retry}>Retry</button>
+        <button className="btn ghost compact" onClick={retry}>{t("dataset.retry")}</button>
       </div>
     );
   }
   if (!data && loading) {
-    return <div className="dataset-panel card"><p className="muted small">Loading dataset…</p></div>;
+    return <div className="dataset-panel card"><p className="muted small">{t("dataset.loading")}</p></div>;
   }
   if (!data) return null;
   if (!data.supported) {
     return (
       <div className="dataset-panel card">
         <p className="muted small">
-          The <strong>{data.layout}</strong> dataset layout is not yet supported in the dataset grid.
-          Open the generated response or question sources in the reader instead.
+          {t("dataset.unsupported", { layout: data.layout })}
         </p>
       </div>
     );
@@ -193,9 +196,12 @@ export default function DatasetPanel({
     <div className="dataset-panel">
       <div className="dataset-toolbar">
         <div>
-          <strong>Dataset grid</strong>
+          <strong>{t("dataset.title")}</strong>
           <span className="muted small">
-            {" "}· rows {startRow}-{endRow} of {data.total_rows} · columns {colStart}-{colEnd} of {data.total_columns}
+            {" "}· {t("dataset.rowsColumns", {
+              start: startRow, end: endRow, total: data.total_rows,
+              cstart: colStart, cend: colEnd, ctotal: data.total_columns,
+            })}
           </span>
         </div>
         <div className="dataset-pager">
@@ -204,13 +210,13 @@ export default function DatasetPanel({
               const next = Math.max(0, data.offset - PAGE);
               setOffset(next); setFocus(null);
               notifyView({ offset: next, focusRow: null, focusOrdinal: null });
-            }}>← Previous rows</button>
+            }}>{t("dataset.prevRows")}</button>
           <button className="btn ghost compact" disabled={loading || !data.has_more}
             onClick={() => {
               const next = data.offset + PAGE;
               setOffset(next); setFocus(null);
               notifyView({ offset: next, focusRow: null, focusOrdinal: null });
-            }}>Next rows →</button>
+            }}>{t("dataset.nextRows")}</button>
           <button className="btn ghost compact" disabled={loading || !hasPrevCols}
             onClick={() => {
               const next = Math.max(0, data.column_offset - COLUMN_PAGE);
@@ -219,7 +225,7 @@ export default function DatasetPanel({
                 columnOffset: next, scrollLeft: 0,
                 focusRow: null, focusOrdinal: null,
               });
-            }}>← Previous cols</button>
+            }}>{t("dataset.prevCols")}</button>
           <button className="btn ghost compact" disabled={loading || !hasNextCols}
             onClick={() => {
               const next = data.column_offset + COLUMN_PAGE;
@@ -228,13 +234,13 @@ export default function DatasetPanel({
                 columnOffset: next, scrollLeft: 0,
                 focusRow: null, focusOrdinal: null,
               });
-            }}>Next cols →</button>
+            }}>{t("dataset.nextCols")}</button>
         </div>
       </div>
       {data.rows.length === 0 ? (
-        <p className="muted small pad">No live rows are available in this dataset.</p>
+        <p className="muted small pad">{t("dataset.empty")}</p>
       ) : (
-        <div className="dataset-grid-scroll" tabIndex={0} aria-label="Dataset grid"
+        <div className="dataset-grid-scroll" tabIndex={0} aria-label={t("dataset.title")}
           ref={scrollRef}
           onScroll={(e) => {
             const left = e.currentTarget.scrollLeft;
@@ -244,14 +250,14 @@ export default function DatasetPanel({
           <table className="dataset-grid-table">
             <thead>
               <tr>
-                <th scope="col" className="dataset-row-heading">Row</th>
+                <th scope="col" className="dataset-row-heading">{t("dataset.row")}</th>
                 {data.columns.map((c) => (
                   <th key={c.ordinal} scope="col" title={c.question_text || c.display_name}>
                     <span className="dataset-col-name">{c.display_name}</span>
-                    <span className={`dataset-badge role-${roleLabel(c)}`}>{roleLabel(c)}</span>
+                    <span className={`dataset-badge role-${roleLabel(c, t)}`}>{roleLabel(c, t)}</span>
                     {c.whole_column_refs > 0 && (
-                      <span className="dataset-badge whole-col" title="Structural whole-column references">
-                        {c.whole_column_refs} whole-column
+                      <span className="dataset-badge whole-col" title={t("dataset.wholeColumnTitle")}>
+                        {t("dataset.wholeColumn", { count: c.whole_column_refs })}
                       </span>
                     )}
                   </th>
@@ -267,8 +273,8 @@ export default function DatasetPanel({
                       <span className="dataset-badge row-mode">{row.row_mode}</span>
                     )}
                     {row.case_id && row.navigation_allowed && onOpenCase && (
-                      <button className="dataset-link" title={`Open case ${row.case_id}`}
-                        onClick={() => onOpenCase(row.case_id as string)}>Case</button>
+                      <button className="dataset-link" title={t("dataset.caseTitle", { id: row.case_id })}
+                        onClick={() => onOpenCase(row.case_id as string)}>{t("dataset.case")}</button>
                     )}
                   </th>
                   {row.cells.map((cell) => {
@@ -286,7 +292,7 @@ export default function DatasetPanel({
                           <>
                             {canOpen ? (
                               <button className="dataset-cell-value"
-                                title="Open the response source at this cell"
+                                title={t("dataset.openResponse")}
                                 onClick={() => {
                                   setFocus({ row: row.row_index, ordinal: cell.ordinal });
                                   notifyView({
@@ -299,26 +305,26 @@ export default function DatasetPanel({
                                     cell.length_x || 0,
                                   );
                                 }}>
-                                {stateLabel(cell)}
+                                {stateLabel(cell, t)}
                               </button>
                             ) : (
-                              <span className="dataset-cell-value static">{stateLabel(cell)}</span>
+                              <span className="dataset-cell-value static">{stateLabel(cell, t)}</span>
                             )}
                             {(isCodable || (cell.code_refs ?? 0) > 0 || (cell.case_refs ?? 0) > 0) && (
                               <span className="dataset-refs">
                                 {(cell.code_refs ?? 0) > 0 && (
-                                  <span className="dataset-badge code-refs" title="Region-bound code references">
-                                    {cell.code_refs} code
+                                  <span className="dataset-badge code-refs" title={t("dataset.codeRefsTitle")}>
+                                    {t("dataset.codeRefs", { count: cell.code_refs ?? 0 })}
                                   </span>
                                 )}
                                 {(cell.case_refs ?? 0) > 0 && (
-                                  <span className="dataset-badge case-refs" title="Case references">
-                                    {cell.case_refs} case
+                                  <span className="dataset-badge case-refs" title={t("dataset.caseRefsTitle")}>
+                                    {t("dataset.caseRefs", { count: cell.case_refs ?? 0 })}
                                   </span>
                                 )}
                                 {canCode && (
                                   <button className="dataset-link"
-                                    title="Open this response selection in the Coding workspace"
+                                    title={t("dataset.openCoding")}
                                     onClick={() => {
                                       setFocus({ row: row.row_index, ordinal: cell.ordinal });
                                       notifyView({
@@ -330,13 +336,13 @@ export default function DatasetPanel({
                                         cell.start_x ?? 0,
                                         (cell.start_x ?? 0) + (cell.length_x ?? 0),
                                       );
-                                    }}>Open in Coding</button>
+                                    }}>{t("dataset.openCodingShort")}</button>
                                 )}
                               </span>
                             )}
                           </>
                         ) : (
-                          <span className="dataset-state-label">{stateLabel(cell)}</span>
+                          <span className="dataset-state-label">{stateLabel(cell, t)}</span>
                         )}
                       </td>
                     );

@@ -1034,3 +1034,16 @@ mark.ref.ai-ref { outline: 2px dashed #7C3AED; outline-offset: -1px; }
   background: rgba(255, 255, 255, .20);
   text-decoration: underline;
 }
+
+/* Locale selector in the classic title bar */
+.locale-select {
+  font: inherit;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-right: 8px;
+}
+.locale-select option { color: #1f1a26; background: #fff; }

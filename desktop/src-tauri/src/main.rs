@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use tauri::menu::{Menu, MenuBuilder, MenuItem, SubmenuBuilder};
@@ -381,6 +381,56 @@ fn recent_file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|dir| dir.join("recent_projects.json"))
 }
 
+fn preferences_file(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(value) = env::var("QUALIX_PREFERENCES_PATH") {
+        if !value.trim().is_empty() {
+            return Some(PathBuf::from(value));
+        }
+    }
+    app.path().app_data_dir().ok().map(|dir| dir.join("preferences.json"))
+}
+
+fn ui_locale(app: &AppHandle) -> String {
+    let Some(path) = preferences_file(app) else { return "en".to_string(); };
+    let Ok(text) = std::fs::read_to_string(&path) else { return "en".to_string(); };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return "en".to_string(); };
+    match value.get("locale").and_then(|v| v.as_str()) {
+        Some("zh-CN") => "zh-CN".to_string(),
+        _ => "en".to_string(),
+    }
+}
+
+static MENU_CATALOG_EN: OnceLock<serde_json::Value> = OnceLock::new();
+static MENU_CATALOG_ZH: OnceLock<serde_json::Value> = OnceLock::new();
+
+fn menu_catalog(locale: &str) -> &'static serde_json::Value {
+    if locale == "zh-CN" {
+        MENU_CATALOG_ZH.get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../src/qualix/web/static/i18n/zh-CN.json"
+            )).unwrap_or_else(|_| serde_json::json!({}))
+        })
+    } else {
+        MENU_CATALOG_EN.get_or_init(|| {
+            serde_json::from_str(include_str!(
+                "../../../src/qualix/web/static/i18n/en.json"
+            )).unwrap_or_else(|_| serde_json::json!({}))
+        })
+    }
+}
+
+fn menu_text_for(locale: &str, key: &str, fallback: &str) -> String {
+    menu_catalog(locale)
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn menu_text(app: &AppHandle, key: &str, fallback: &str) -> String {
+    menu_text_for(&ui_locale(app), key, fallback)
+}
+
 fn load_recent(app: &AppHandle) -> Vec<PathBuf> {
     let Some(path) = recent_file(app) else { return Vec::new(); };
     let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new(); };
@@ -419,12 +469,20 @@ fn recent_label(path: &Path) -> String {
 }
 
 fn build_menu(app: &AppHandle, recent: &[PathBuf]) -> tauri::Result<Menu<Wry>> {
-    let open = MenuItem::with_id(app, "open_project", "Open Project…", true, Some("CmdOrCtrl+O"))?;
-    let newp = MenuItem::with_id(app, "new_project", "New Project…", true, Some("CmdOrCtrl+N"))?;
-    let mut recent_builder = SubmenuBuilder::new(app, "Open Recent");
+    let locale = ui_locale(app);
+    let text = |key: &str, fallback: &str| menu_text_for(&locale, key, fallback);
+    let open = MenuItem::with_id(
+        app, "open_project", text("menu.openProject", "Open Project…"),
+        true, Some("CmdOrCtrl+O"))?;
+    let newp = MenuItem::with_id(
+        app, "new_project", text("menu.newProject", "New Project…"),
+        true, Some("CmdOrCtrl+N"))?;
+    let mut recent_builder = SubmenuBuilder::new(app, text("menu.openRecent", "Open Recent"));
     if recent.is_empty() {
         recent_builder = recent_builder.item(
-            &MenuItem::with_id(app, "recent_none", "No recent projects", false, None::<&str>)?,
+            &MenuItem::with_id(
+                app, "recent_none", text("menu.noRecent", "No recent projects"),
+                false, None::<&str>)?,
         );
     } else {
         for (index, path) in recent.iter().enumerate() {
@@ -439,30 +497,34 @@ fn build_menu(app: &AppHandle, recent: &[PathBuf]) -> tauri::Result<Menu<Wry>> {
         }
     }
     let recent_menu = recent_builder.build()?;
-    let file_menu = SubmenuBuilder::new(app, "File")
+    let file_menu = SubmenuBuilder::new(app, text("menu.file", "File"))
         .item(&open)
         .item(&newp)
         .item(&recent_menu)
         .separator()
-        .quit()
+        .quit_with_text(text("menu.quit", "Quit"))
         .build()?;
-    let edit_menu = SubmenuBuilder::new(app, "Edit")
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+    let edit_menu = SubmenuBuilder::new(app, text("menu.edit", "Edit"))
+        .cut_with_text(text("menu.cut", "Cut"))
+        .copy_with_text(text("menu.copy", "Copy"))
+        .paste_with_text(text("menu.paste", "Paste"))
+        .select_all_with_text(text("menu.selectAll", "Select All"))
         .build()?;
-    let reload = MenuItem::with_id(app, "reload_page", "Reload", true, Some("CmdOrCtrl+R"))?;
-    let view_menu = SubmenuBuilder::new(app, "View")
+    let reload = MenuItem::with_id(
+        app, "reload_page", text("menu.reload", "Reload"), true, Some("CmdOrCtrl+R"))?;
+    let view_menu = SubmenuBuilder::new(app, text("menu.view", "View"))
         .item(&reload)
         .separator()
-        .minimize()
-        .maximize()
+        .minimize_with_text(text("menu.minimize", "Minimize"))
+        .maximize_with_text(text("menu.maximize", "Maximize"))
         .separator()
-        .fullscreen()
+        .fullscreen_with_text(text("menu.fullscreen", "Toggle Full Screen"))
         .build()?;
-    let about = MenuItem::with_id(app, "about_app", "About Qualix", true, None::<&str>)?;
-    let help_menu = SubmenuBuilder::new(app, "Help").item(&about).build()?;
+    let about = MenuItem::with_id(
+        app, "about_app", text("menu.about", "About Qualix"), true, None::<&str>)?;
+    let help_menu = SubmenuBuilder::new(app, text("menu.help", "Help"))
+        .item(&about)
+        .build()?;
     MenuBuilder::new(app)
         .item(&file_menu)
         .item(&edit_menu)
@@ -523,9 +585,9 @@ fn current_project_dir(app: &AppHandle) -> Option<PathBuf> {
 
 fn prompt_open_project(app: &AppHandle) {
     let mut dialog = rfd::FileDialog::new()
-        .set_title("Open Qualix or NVivo project")
-        .add_filter("Qualix project", &["qlx"])
-        .add_filter("NVivo project", &["nvp", "nvp15", "nvpx"]);
+        .set_title(menu_text(app, "menu.openDialogTitle", "Open Qualix or NVivo project"))
+        .add_filter(menu_text(app, "menu.filterQualix", "Qualix project"), &["qlx"])
+        .add_filter(menu_text(app, "menu.filterNative", "Native project"), &["nvp", "nvp15", "nvpx"]);
     if let Some(dir) = current_project_dir(app) {
         dialog = dialog.set_directory(dir);
     }
@@ -533,15 +595,15 @@ fn prompt_open_project(app: &AppHandle) {
         return;
     };
     if let Err(err) = switch_project(app, path, false) {
-        show_error("Could not open project", err);
+        show_error(&menu_text(app, "menu.errorOpen", "Could not open project"), err);
     }
 }
 
 fn prompt_new_project(app: &AppHandle) {
     let mut dialog = rfd::FileDialog::new()
-        .set_title("New Qualix project")
+        .set_title(menu_text(app, "menu.newDialogTitle", "New Qualix project"))
         .set_file_name("study.qlx")
-        .add_filter("Qualix project", &["qlx"]);
+        .add_filter(menu_text(app, "menu.filterQualix", "Qualix project"), &["qlx"]);
     if let Some(dir) = current_project_dir(app) {
         dialog = dialog.set_directory(dir);
     }
@@ -552,7 +614,7 @@ fn prompt_new_project(app: &AppHandle) {
         path.set_extension("qlx");
     }
     if let Err(err) = switch_project(app, path, true) {
-        show_error("Could not create project", err);
+        show_error(&menu_text(app, "menu.errorNew", "Could not create project"), err);
     }
 }
 
@@ -568,9 +630,12 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
             }
         }
         "about_app" => {
+            let body = menu_text(
+                app, "menu.aboutBody",
+                "Qualix desktop shell\nLocal-first qualitative data analysis workbench\nTauri 2 + local Python engine");
             let _ = rfd::MessageDialog::new()
                 .set_title("Qualix")
-                .set_description("Qualix desktop shell\nLocal-first qualitative data analysis workbench\nTauri 2 + local Python engine")
+                .set_description(body)
                 .set_level(rfd::MessageLevel::Info)
                 .show();
         }
@@ -584,7 +649,7 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
                 if let Some(path) = path {
                     if let Err(err) = switch_project(app, path, false) {
                         eprintln!("qualix desktop: recent project failed: {err}");
-                        show_error("Could not open recent project", err);
+                        show_error(&menu_text(app, "menu.errorRecent", "Could not open recent project"), err);
                     }
                 }
             }

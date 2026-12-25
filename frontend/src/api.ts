@@ -2217,4 +2217,11 @@ export const apiV1 = {
     ),
   downloadLogbook: (format: string, filters?: { search?: string; tag?: string; link?: string; kind?: string }) =>
     downloadLogbookExport(format, filters),
+  uiPreferences: () =>
+    api<{ locale: string; supported_locales: string[] }>("/preferences/ui"),
+  updateUiPreferences: (locale: string) =>
+    api<{ locale: string; supported_locales: string[]; saved: boolean }>(
+      "/preferences/ui",
+      { method: "PUT", body: JSON.stringify({ locale }) },
+    ),
 };

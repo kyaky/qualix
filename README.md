@@ -78,7 +78,7 @@ whether or not a vendor still sells a licence for it.
 | **Privacy & governance** | Consent registry, purpose-scoped AI consent, withdrawal purge + tombstone + vacuum, PII masking, pseudonyms, privacy revision fences |
 | **AI, optional** | Offline fake provider for deterministic tests, OpenAI-compatible local/remote endpoints, grounded suggestions, autonomy policy, provider preview/consent tokens, prompt library + chat, AI-use statement |
 | **Automation** | CLI workflows, local HTTP API/OpenAPI, MCP server with read/opt-in write tools, undoable import command groups |
-| **Desktop** | React workbench served locally; Tauri native shell (Windows installer verified; macOS build path not yet validated) |
+| **Desktop** | React workbench served locally; Tauri native shell (Windows installer verified; macOS build path not yet validated); offline English and Simplified Chinese UI catalogs for core workflows |
 
 ## Inside the workbench
 

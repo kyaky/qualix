@@ -167,8 +167,17 @@ python -m qualix.cli --project study.qlx audit-stats
 | `QUALIX_ENABLE_NVPX` | `.nvpx` 适配器 | 设为 `1` 以启用实验性的 macOS 适配器 |
 | `QUALIX_SQLANY_ENGINE` / `QUALIX_SQLANY_HOME` | `.nvpx` 适配器 | SQL Anywhere 运行时位置 |
 | `QUALIX_SQLANY_CONNECT` | `.nvpx` 适配器 | 显式的 SQL Anywhere 连接字符串/凭据 |
+| `QUALIX_PREFERENCES_PATH` | 引擎、桌面版 | 覆盖用户级 `preferences.json` 路径（测试或便携配置） |
 
-## 8. 故障排查
+## 8. 界面语言
+
+React 工作台和经典工作区都提供界面语言选择器：React 侧边栏底部的“语言”，以及经典界面标题栏中的下拉框。英文与简体中文（`zh-CN`）离线词库随程序提供，并与 Tauri 桌面菜单标签共享。
+
+选择会保存到浏览器 `localStorage`（`qualix.ui.locale`）和由 `GET/PUT /api/v1/preferences/ui` 管理的用户级 `preferences.json` 文件。保存在浏览器存储之外可确保桌面外壳切换本地引擎端口或项目时仍保留语言选择。Tauri 原生菜单会在下次启动或下一次切换项目时按已保存语言重建。项目内容、编码名称、查询语法、序列化枚举值和审计记录不会被翻译。
+
+覆盖范围会逐步扩展：优先翻译导航、概览、资料导入、编码、隐私、问卷导入、数据集网格和经典工作区核心界面；尚未翻译的专业面板会回退到英文。此选择器出现在 v0.1.1 之后的源码构建中，并将包含在下一次二进制发布中；如需在 v0.1.1 标签上使用，请从源码重新构建。
+
+## 9. 故障排查
 
 | 症状 | 可能原因 / 修复方法 |
 |---|---|

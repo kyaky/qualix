@@ -13,6 +13,9 @@ import {
   type SourceRow,
   type TombstoneRow,
 } from "./api";
+import { useI18n, type MessageVars } from "./i18n";
+
+type Translate = (key: string, vars?: MessageVars) => string;
 
 interface Props {
   sources: SourceRow[];
@@ -35,13 +38,56 @@ const EMPTY_FORM = {
   sources: [] as string[],
 };
 
-const STATE_LABEL: Record<string, string> = {
-  consented: "Consented",
-  pending: "Pending",
-  expired: "Expired",
-  declined: "Declined",
-  not_recorded: "Not recorded",
+const SOURCE_STATE_KEYS: Record<string, string> = {
+  consented: "privacy.state.consented",
+  pending: "privacy.state.pending",
+  expired: "privacy.state.expired",
+  declined: "privacy.state.declined",
+  not_recorded: "privacy.state.notRecorded",
 };
+
+const CONSENT_STATUS_KEYS: Record<string, string> = {
+  granted: "privacy.status.granted",
+  pending: "privacy.status.pending",
+  declined: "privacy.status.declined",
+  expired: "privacy.status.expired",
+};
+
+const PURPOSE_KEYS: Record<string, string> = {
+  analysis: "privacy.purpose.analysis",
+  quotation: "privacy.purpose.quotation",
+  sharing: "privacy.purpose.sharing",
+  ai_processing: "privacy.purpose.aiProcessing",
+};
+
+const PII_KIND_KEYS: Record<string, string> = {
+  email: "privacy.piiKind.email",
+  phone: "privacy.piiKind.phone",
+  url: "privacy.piiKind.url",
+  ip: "privacy.piiKind.ip",
+  name: "privacy.piiKind.name",
+};
+
+function stateLabel(state: string, t: Translate): string {
+  const key = SOURCE_STATE_KEYS[state];
+  return key ? t(key) : state;
+}
+
+function consentStatusLabel(status: string, expired: boolean, t: Translate): string {
+  if (expired) return t("privacy.status.expired");
+  const key = CONSENT_STATUS_KEYS[status];
+  return key ? t(key) : status;
+}
+
+function purposeLabel(purpose: string, t: Translate): string {
+  const key = PURPOSE_KEYS[purpose];
+  return key ? t(key) : purpose.replace("_", " ");
+}
+
+function piiKindLabel(kind: string, t: Translate): string {
+  const key = PII_KIND_KEYS[kind];
+  return key ? t(key) : kind;
+}
 
 function PanelModal({
   title,
@@ -54,6 +100,7 @@ function PanelModal({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -121,7 +168,7 @@ function PanelModal({
             <h2>{title}</h2>
             {subtitle && <p className="muted small">{subtitle}</p>}
           </div>
-          <button className="icon-btn" aria-label="Close dialog" onClick={onClose}>
+          <button className="icon-btn" aria-label={t("privacy.modal.closeAria")} onClick={onClose}>
             ✕
           </button>
         </div>
@@ -135,6 +182,7 @@ export default function PrivacyPanel({
   sources, busy, privacyRevision = 0, knownPrivacyRevision = 0, privacyEpoch = 0,
   run, onChanged, onPrivacyInvalidated,
 }: Props) {
+  const { t } = useI18n();
   const [consents, setConsents] = useState<ConsentRow[]>([]);
   const [states, setStates] = useState<SourceConsentState[]>([]);
   const [tombstones, setTombstones] = useState<TombstoneRow[]>([]);
@@ -281,8 +329,8 @@ export default function PrivacyPanel({
   const createConsent = () =>
     run(
       async () => {
-        if (!form.code.trim()) throw new Error("Participant code is required.");
-        if (form.purposes.length === 0) throw new Error("Select at least one purpose.");
+        if (!form.code.trim()) throw new Error(t("privacy.error.codeRequired"));
+        if (form.purposes.length === 0) throw new Error(t("privacy.error.purposeRequired"));
         const body: Record<string, unknown> = {
           participant_code: form.code.trim(),
           participant_name: form.name.trim(),
@@ -299,7 +347,7 @@ export default function PrivacyPanel({
         setNewOpen(false);
         await reload();
       },
-      "Consent record created.",
+      t("privacy.notice.consentCreated"),
     );
 
   const withdrawConsent = () =>
@@ -338,9 +386,7 @@ export default function PrivacyPanel({
             } catch {
               // keep the local error visible even if the reload fails
             }
-            const conflictMessage =
-              "Linked sources changed since this confirmation was opened. " +
-              "Review the updated linked sources shown above, then confirm again.";
+            const conflictMessage = t("privacy.error.linkedSourcesChanged");
             setWithdrawError(conflictMessage);
             // Rethrow so the shared runner reports an error instead of a
             // success toast for a refused (409) withdrawal.
@@ -363,9 +409,9 @@ export default function PrivacyPanel({
               containers: res.residual_pii.containers || {} }
           : null;
         const cleanupWarning = !res.vacuumed
-          ? "Consent withdrawn, but secure disk cleanup is pending: "
-            + (res.maintenance_error || "WAL busy")
-            + ". Use “Retry secure cleanup” below."
+          ? t("privacy.warning.cleanupPending", {
+              detail: res.maintenance_error || t("privacy.warning.walBusy"),
+            })
           : null;
         try {
           await reload();
@@ -385,7 +431,7 @@ export default function PrivacyPanel({
         setLastResidual(residualState);
         setWithdrawWarning(cleanupWarning);
       },
-      "Consent withdrawn — purged data cannot be restored.",
+      t("privacy.notice.consentWithdrawn"),
     );
 
   const toggleStatus = (consent: ConsentRow) =>
@@ -395,7 +441,7 @@ export default function PrivacyPanel({
         await apiV1.privacyUpdateConsent(consent.id, { status: next });
         await reload();
       },
-      "Consent status updated.",
+      t("privacy.notice.statusUpdated"),
     );
 
   const unlink = (consent: ConsentRow, sourceId: string) =>
@@ -404,7 +450,7 @@ export default function PrivacyPanel({
         await apiV1.privacyUnlinkSource(consent.id, sourceId);
         await reload();
       },
-      "Source unlinked from consent.",
+      t("privacy.notice.sourceUnlinked"),
     );
 
   const unlinkCase = (consent: ConsentRow, caseId: string) =>
@@ -413,19 +459,19 @@ export default function PrivacyPanel({
         await apiV1.privacyUnlinkCase(consent.id, caseId);
         await reload();
       },
-      "Case unlinked from consent.",
+      t("privacy.notice.caseUnlinked"),
     );
 
   const linkSelected = (consent: ConsentRow) =>
     run(
       async () => {
-        if (linkSelection.length === 0) throw new Error("Choose at least one source to link.");
+        if (linkSelection.length === 0) throw new Error(t("privacy.error.chooseSource"));
         await apiV1.privacyLinkSources(consent.id, linkSelection);
         setLinkOpenId(null);
         setLinkSelection([]);
         await reload();
       },
-      "Sources linked to consent.",
+      t("privacy.notice.sourcesLinked"),
     );
 
   const runScan = (sourceId: string, scope: "content" | "all" = "content") =>
@@ -434,10 +480,12 @@ export default function PrivacyPanel({
         const result = await apiV1.privacyScanPii(sourceId || undefined, scope);
         setScan(result);
         setScanLabel(sourceId
-          ? sourceName.get(sourceId) || "source"
-          : scope === "all" ? "all project text" : "sources, memos and annotations");
+          ? sourceName.get(sourceId) || t("privacy.sourceFallback")
+          : scope === "all"
+            ? t("privacy.scan.label.allText")
+            : t("privacy.scan.label.default"));
       },
-      "PII scan complete — findings are shown here and are not stored.",
+      t("privacy.notice.scanComplete"),
     );
 
   const retryVacuum = () =>
@@ -446,12 +494,10 @@ export default function PrivacyPanel({
         const res = await apiV1.privacyRetryVacuum();
         await reload();
         if (res.pending > 0) {
-          throw new Error(
-            `${res.pending} tombstone(s) still pending secure cleanup (an open reader may be blocking WAL truncation).`,
-          );
+          throw new Error(t("privacy.error.vacuumPending", { count: res.pending }));
         }
       },
-      "Secure cleanup completed.",
+      t("privacy.notice.cleanupCompleted"),
     );
 
   const saveSettings = () =>
@@ -461,7 +507,7 @@ export default function PrivacyPanel({
         if (retentionInput.trim() !== "") {
           const parsed = Number(retentionInput);
           if (!Number.isInteger(parsed) || parsed < 1 || parsed > 36500) {
-            throw new Error("Retention days must be a whole number between 1 and 36500, or empty to disable.");
+            throw new Error(t("privacy.error.retentionRange"));
           }
           days = parsed;
         }
@@ -471,7 +517,7 @@ export default function PrivacyPanel({
         });
         await reload();
       },
-      "Privacy settings saved.",
+      t("privacy.notice.settingsSaved"),
     );
 
   const togglePurpose = (purpose: string) => {
@@ -483,47 +529,68 @@ export default function PrivacyPanel({
     }));
   };
 
+  const scannedItems = scan ? (scan.items_scanned ?? scan.sources_scanned) : 0;
+  const scanSummary = scan ? t("privacy.scan.summary", {
+    findings: t(
+      scan.total === 1 ? "privacy.scan.findings.one" : "privacy.scan.findings.other",
+      { count: scan.total },
+    ),
+    items: t(
+      scannedItems === 1 ? "privacy.scan.items.one" : "privacy.scan.items.other",
+      { count: scannedItems },
+    ),
+    breakdown: scan.memos_scanned !== undefined
+      ? t("privacy.scan.breakdown", {
+          sources: scan.sources_scanned,
+          memos: scan.memos_scanned,
+          annotations: scan.annotations_scanned ?? 0,
+        })
+      : "",
+    truncated: scan.truncated
+      ? t("privacy.scan.truncated", {
+          shown: scan.returned ?? scan.findings.length,
+          total: scan.total,
+        })
+      : "",
+    neverStored: t("privacy.scan.neverStored"),
+  }) : "";
+
   return (
     <div className="page privacy-page">
       <div className="page-head">
         <div>
-          <h2>Privacy &amp; consent</h2>
-          <p className="muted">
-            Track participant consent, withdraw it irreversibly with secure deletion, scan for PII and
-            export pseudonymised or consent-restricted shares.
-          </p>
+          <h2>{t("privacy.heading")}</h2>
+          <p className="muted">{t("privacy.intro")}</p>
         </div>
         <div className="page-actions">
-          <button className="btn ghost" disabled={busy} onClick={() => void run(async () => { await loadPrivacy(); }, "Privacy data refreshed.")}>
-            Refresh
+          <button className="btn ghost" disabled={busy} onClick={() => void run(async () => { await loadPrivacy(); }, t("privacy.notice.refreshed"))}>
+            {t("privacy.refresh")}
           </button>
           <button className="btn primary" disabled={busy} onClick={() => setNewOpen(true)}>
-            + New consent
+            {t("privacy.newConsent")}
           </button>
         </div>
       </div>
 
       {loadError && (
         <div className="card privacy-error" role="alert">
-          Could not load privacy data: {loadError}.{" "}
-          <button className="link-btn" onClick={() => void loadPrivacy()}>Retry</button>
+          {t("privacy.loadError", { error: loadError })}{" "}
+          <button className="link-btn" onClick={() => void loadPrivacy()}>{t("privacy.retry")}</button>
         </div>
       )}
 
       <section className="privacy-section">
         <div className="section-head">
-          <h3>Consent records <span className="count-pill">{consents.length}</span></h3>
-          <p className="muted small">
-            A source is covered when at least one linked consent is granted and unexpired. Withdrawal permanently
-            deletes linked sources and derived snapshots; keep external backups in mind.
-          </p>
+          <h3>{t("privacy.records.heading")} <span className="count-pill">{consents.length}</span></h3>
+          <p className="muted small">{t("privacy.records.desc")}</p>
         </div>
         {loaded && consents.length === 0 ? (
           <div className="card privacy-empty">
-            <strong>No consent records yet.</strong>
+            <strong>{t("privacy.records.emptyTitle")}</strong>
             <p className="muted small">
-              Add a participant consent record, link the interview sources that belong to it, then use
-              <code> redaction: consented </code> in exports to share only covered material.
+              {t("privacy.records.emptyBodyPrefix")}{" "}
+              <code>redaction: consented</code>{" "}
+              {t("privacy.records.emptyBodySuffix")}
             </p>
           </div>
         ) : (
@@ -536,25 +603,25 @@ export default function PrivacyPanel({
                     {c.participant_name && <span className="consent-name">{c.participant_name}</span>}
                   </div>
                   <span className={`badge consent-${c.expired ? "expired" : c.active ? "granted" : c.status}`}>
-                    {c.expired ? "expired" : c.status}
+                    {consentStatusLabel(c.status, c.expired, t)}
                   </span>
                 </div>
-                {c.contact && <p className="muted small">Contact: {c.contact}</p>}
+                {c.contact && <p className="muted small">{t("privacy.contact", { contact: c.contact })}</p>}
                 <div className="chip-row">
                   {c.purposes.map((p) => (
-                    <span key={p} className="purpose-chip">{p.replace("_", " ")}</span>
+                    <span key={p} className="purpose-chip">{purposeLabel(p, t)}</span>
                   ))}
                 </div>
                 <dl className="consent-meta">
-                  {c.consent_reference && (<><dt>Reference</dt><dd>{c.consent_reference}</dd></>)}
-                  <dt>Granted</dt><dd>{c.granted_at || "—"}</dd>
-                  <dt>Expires</dt><dd>{c.expires_at || "No expiry"}</dd>
-                  {c.notes && (<><dt>Notes</dt><dd>{c.notes}</dd></>)}
+                  {c.consent_reference && (<><dt>{t("privacy.meta.reference")}</dt><dd>{c.consent_reference}</dd></>)}
+                  <dt>{t("privacy.meta.granted")}</dt><dd>{c.granted_at || "-"}</dd>
+                  <dt>{t("privacy.meta.expires")}</dt><dd>{c.expires_at || t("privacy.meta.noExpiry")}</dd>
+                  {c.notes && (<><dt>{t("privacy.meta.notes")}</dt><dd>{c.notes}</dd></>)}
                 </dl>
                 <div className="consent-sources">
-                  <span className="muted small">Linked sources ({c.source_ids.length})</span>
+                  <span className="muted small">{t("privacy.linkedSourcesCount", { count: c.source_ids.length })}</span>
                   {c.source_ids.length === 0 ? (
-                    <span className="muted small">None</span>
+                    <span className="muted small">{t("privacy.none")}</span>
                   ) : (
                     <div className="chip-row">
                       {c.source_ids.map((sid) => (
@@ -562,8 +629,8 @@ export default function PrivacyPanel({
                           {sourceName.get(sid) || sid.slice(0, 8)}
                           <button
                             className="chip-remove"
-                            aria-label="Unlink source"
-                            title="Unlink source (does not delete it)"
+                            aria-label={t("privacy.unlinkSourceAria")}
+                            title={t("privacy.unlinkSourceTitle")}
                             disabled={busy}
                             onClick={() => void unlink(c, sid)}
                           >
@@ -574,10 +641,10 @@ export default function PrivacyPanel({
                     </div>
                   )}
                   <span className="muted small">
-                    Linked cases ({(c.case_ids || []).length})
+                    {t("privacy.linkedCasesCount", { count: (c.case_ids || []).length })}
                   </span>
                   {(c.case_ids || []).length === 0 ? (
-                    <span className="muted small">None</span>
+                    <span className="muted small">{t("privacy.none")}</span>
                   ) : (
                     <div className="chip-row">
                       {(c.cases || []).map((row) => (
@@ -585,8 +652,8 @@ export default function PrivacyPanel({
                           {row.case_name}
                           <button
                             className="chip-remove"
-                            aria-label="Unlink case"
-                            title="Unlink case (does not delete it)"
+                            aria-label={t("privacy.unlinkCaseAria")}
+                            title={t("privacy.unlinkCaseTitle")}
                             disabled={busy}
                             onClick={() => void unlinkCase(c, row.case_id)}
                           >
@@ -599,7 +666,7 @@ export default function PrivacyPanel({
                   {linkOpenId === c.id ? (
                     <div className="link-sources">
                       {unlinkedSourcesFor(c).length === 0 ? (
-                        <span className="muted small">All sources are already linked.</span>
+                        <span className="muted small">{t("privacy.allSourcesLinked")}</span>
                       ) : (
                         <div className="link-list">
                           {unlinkedSourcesFor(c).map((s) => (
@@ -626,7 +693,7 @@ export default function PrivacyPanel({
                           disabled={busy || linkSelection.length === 0}
                           onClick={() => void linkSelected(c)}
                         >
-                          Link selected
+                          {t("privacy.linkSelected")}
                         </button>
                         <button
                           className="btn ghost compact"
@@ -635,7 +702,7 @@ export default function PrivacyPanel({
                             setLinkSelection([]);
                           }}
                         >
-                          Cancel
+                          {t("privacy.cancel")}
                         </button>
                       </div>
                     </div>
@@ -648,13 +715,13 @@ export default function PrivacyPanel({
                         setLinkSelection([]);
                       }}
                     >
-                      + Link sources
+                      {t("privacy.linkSources")}
                     </button>
                   )}
                 </div>
                 <div className="consent-actions">
                   <button className="btn subtle compact" disabled={busy} onClick={() => void toggleStatus(c)}>
-                    {c.status === "granted" ? "Pause (pending)" : "Grant"}
+                    {c.status === "granted" ? t("privacy.pauseConsent") : t("privacy.grantConsent")}
                   </button>
                   <button
                     className="btn danger compact"
@@ -667,7 +734,7 @@ export default function PrivacyPanel({
                       setWithdrawTarget(c);
                     }}
                   >
-                    Withdraw…
+                    {t("privacy.withdrawAction")}
                   </button>
                 </div>
               </article>
@@ -678,13 +745,13 @@ export default function PrivacyPanel({
 
       <section className="privacy-section">
         <div className="section-head">
-          <h3>Source consent state <span className="count-pill">{states.length}</span></h3>
+          <h3>{t("privacy.states.heading")} <span className="count-pill">{states.length}</span></h3>
           <div className="row tight">
             <button className="btn subtle compact" disabled={busy || states.length === 0} onClick={() => void runScan("")}>
-              Scan sources, memos &amp; annotations
+              {t("privacy.scan.sourcesMemos")}
             </button>
             <button className="btn subtle compact" disabled={busy} onClick={() => void runScan("", "all")}>
-              Scan all project text
+              {t("privacy.scan.allText")}
             </button>
           </div>
         </div>
@@ -692,10 +759,10 @@ export default function PrivacyPanel({
           <table>
             <thead>
               <tr>
-                <th>Source</th>
-                <th>Consent state</th>
-                <th>Active purposes</th>
-                <th>Pseudonym</th>
+                <th>{t("privacy.table.source")}</th>
+                <th>{t("privacy.table.state")}</th>
+                <th>{t("privacy.table.purposes")}</th>
+                <th>{t("privacy.table.pseudonym")}</th>
                 <th></th>
               </tr>
             </thead>
@@ -706,13 +773,13 @@ export default function PrivacyPanel({
                   <tr key={s.source_id}>
                     <td><strong>{s.name}</strong></td>
                     <td>
-                      <span className={`badge state-${s.state}`}>{STATE_LABEL[s.state] || s.state}</span>
+                      <span className={`badge state-${s.state}`}>{stateLabel(s.state, t)}</span>
                     </td>
-                    <td className="small">{s.purposes.length ? s.purposes.join(", ") : "—"}</td>
-                    <td className="mono small">{pseudo || "—"}</td>
+                    <td className="small">{s.purposes.length ? s.purposes.map((p) => purposeLabel(p, t)).join(", ") : "-"}</td>
+                    <td className="mono small">{pseudo || "-"}</td>
                     <td>
                       <button className="btn ghost compact" disabled={busy} onClick={() => void runScan(s.source_id)}>
-                        Scan PII
+                        {t("privacy.scan.pii")}
                       </button>
                     </td>
                   </tr>
@@ -720,42 +787,39 @@ export default function PrivacyPanel({
               })}
             </tbody>
           </table>
-          {loaded && states.length === 0 && <p className="muted pad">No text sources yet.</p>}
+          {loaded && states.length === 0 && <p className="muted pad">{t("privacy.states.empty")}</p>}
         </div>
         {scan && (
           <div className="card scan-card" role="status">
             <div className="scan-head">
               <div>
-                <strong>PII scan — {scanLabel}</strong>
+                <strong>{t("privacy.scan.heading", { label: scanLabel })}</strong>
                 <p className="muted small">
-                  {scan.total} finding{scan.total === 1 ? "" : "s"} across {scan.items_scanned ?? scan.sources_scanned} scanned item
-                  {(scan.items_scanned ?? scan.sources_scanned) === 1 ? "" : "s"}
-                  {scan.memos_scanned !== undefined ? ` (${scan.sources_scanned} sources, ${scan.memos_scanned} memos, ${scan.annotations_scanned ?? 0} annotations)` : ""}.
-                  {scan.truncated ? ` Showing ${scan.returned ?? scan.findings.length} of ${scan.total}.` : ""} Findings are shown locally and never stored.
+                  {scanSummary}
                 </p>
               </div>
-              <button className="icon-btn" aria-label="Close scan results" onClick={() => setScan(null)}>✕</button>
+              <button className="icon-btn" aria-label={t("privacy.scan.closeAria")} onClick={() => setScan(null)}>✕</button>
             </div>
             <div className="chip-row">
               {Object.entries(scan.counts).map(([kind, n]) => (
-                <span key={kind} className={`pii-chip pii-${kind}`}>{kind}: {n}</span>
+                <span key={kind} className={`pii-chip pii-${kind}`}>{piiKindLabel(kind, t)}: {n}</span>
               ))}
             </div>
             {scan.findings.length === 0 ? (
-              <p className="muted small">No email, phone, URL, IP or name candidates detected.</p>
+              <p className="muted small">{t("privacy.scan.noFindings")}</p>
             ) : (
               <div className="scan-findings">
                 {scan.findings.slice(0, 100).map((f, i) => (
                   <div key={`${f.source_id}-${f.start}-${i}`} className="finding-row">
-                    <span className={`pii-chip pii-${f.kind}`}>{f.kind}</span>
+                    <span className={`pii-chip pii-${f.kind}`}>{piiKindLabel(f.kind, t)}</span>
                     <code>{f.text}</code>
                     <span className="muted small">
-                      {f.item_type || "source"}{f.field ? `.${f.field}` : ""} · {f.item_name || f.source_name} · offset {f.start}–{f.end} · {f.origin} · confidence {Math.round(f.confidence * 100)}%
+                      {f.item_type || t("privacy.sourceFallback")}{f.field ? `.${f.field}` : ""} · {f.item_name || f.source_name} · {t("privacy.scan.offset", { start: f.start, end: f.end })} · {f.origin} · {t("privacy.scan.confidence", { percent: Math.round(f.confidence * 100) })}
                     </span>
                   </div>
                 ))}
                 {scan.findings.length > 100 && (
-                  <p className="muted small">Showing the first 100 of {scan.findings.length} findings.</p>
+                  <p className="muted small">{t("privacy.scan.showingFirst", { count: scan.findings.length })}</p>
                 )}
               </div>
             )}
@@ -768,10 +832,17 @@ export default function PrivacyPanel({
         )}
         {lastResidual && (
           <div className="warning-box" role="alert">
-            <strong>{lastResidual.total} residual PII finding{lastResidual.total === 1 ? "" : "s"} remain after withdrawal</strong>
+            <strong>{t(
+              lastResidual.total === 1
+                ? "privacy.warning.residualTitle.one"
+                : "privacy.warning.residualTitle.other",
+              { count: lastResidual.total },
+            )}</strong>
             <p className="small">
-              Remaining stores: {Object.entries(lastResidual.containers).map(([k, n]) => `${k}: ${n}`).join(", ") || "—"}.
-              Review with “Scan all project text”, or withdraw again with the purge/redact options on a fresh consent fixture.
+              {t("privacy.warning.residualBody", {
+                stores: Object.entries(lastResidual.containers)
+                  .map(([k, n]) => `${k}: ${n}`).join(", ") || "-",
+              })}
             </p>
           </div>
         )}
@@ -779,31 +850,32 @@ export default function PrivacyPanel({
 
       <div className="privacy-two">
         <section className="card privacy-settings">
-          <h3>Sharing &amp; retention</h3>
+          <h3>{t("privacy.settings.heading")}</h3>
           <label className="check-row">
             <input type="checkbox" checked={aiConsent} disabled={settings === null} onChange={(e) => setAiConsent(e.target.checked)} />
-            <span>Require recorded consent (with <code>ai_processing</code>) before sending any source to an AI provider</span>
+            <span>{t("privacy.settings.aiConsentPrefix")} <code>ai_processing</code>{t("privacy.settings.aiConsentSuffix")}</span>
           </label>
           <label className="field">
-            <span>Retention period (days, flag-only)</span>
+            <span>{t("privacy.settings.retentionLabel")}</span>
             <input
               type="number"
               min={1}
               max={36500}
-              placeholder="Disabled"
+              placeholder={t("privacy.settings.retentionPlaceholder")}
               value={retentionInput}
               disabled={settings === null}
               onChange={(e) => setRetentionInput(e.target.value)}
             />
           </label>
           <p className="muted small">
-            Retention flags sources created before the cutoff for review; it never deletes automatically.
+            {t("privacy.settings.retentionHelp")}
           </p>
           {retention && (
             <p className="muted small">
-              Due for review: <strong>{retention.due_count}</strong> source{retention.due_count === 1 ? "" : "s"}
+              {t("privacy.settings.dueLabel")} <strong>{retention.due_count}</strong>{" "}
+              {t(retention.due_count === 1 ? "privacy.settings.sourceOne" : "privacy.settings.sourceMany")}
               {retention.expired_consents.length > 0 && (
-                <> · expired consents: <strong>{retention.expired_consents.length}</strong></>
+                <> · {t("privacy.settings.expiredLabel")} <strong>{retention.expired_consents.length}</strong></>
               )}
               {retention.due_sources.length > 0 && (
                 <> ({retention.due_sources.slice(0, 3).map((d) => d.name).join(", ")}{retention.due_sources.length > 3 ? "…" : ""})</>
@@ -815,74 +887,89 @@ export default function PrivacyPanel({
             disabled={busy || settings === null}
             onClick={() => void saveSettings()}
           >
-            Save settings
+            {t("privacy.settings.save")}
           </button>
           {settings === null && (
-            <span className="muted small">Settings unavailable until privacy data loads successfully.</span>
+            <span className="muted small">{t("privacy.settings.unavailable")}</span>
           )}
         </section>
 
         <section className="card privacy-map">
-          <h3>Pseudonym mapping</h3>
+          <h3>{t("privacy.pseudonym.heading")}</h3>
           <p className="muted small">
-            Deterministic mapping of sources to participant codes or <code>S01…</code> pseudonyms. The mapping
-            contains real names and contacts — keep it private and never include it in a share.
+            {t("privacy.pseudonym.descPrefix")}{" "}
+            <code>S01…</code>{" "}
+            {t("privacy.pseudonym.descSuffix")}
           </p>
           <div className="inline-actions">
             <a className="btn subtle compact" href={apiV1.privacyPseudonymUrl("csv")} download="qualix-pseudonym-map.csv">
-              Download CSV
+              {t("privacy.pseudonym.downloadCsv")}
             </a>
             <a className="btn subtle compact" href={apiV1.privacyPseudonymUrl("json")} download="qualix-pseudonym-map.json">
-              Download JSON
+              {t("privacy.pseudonym.downloadJson")}
             </a>
           </div>
-          <p className="muted small">{pseudonyms.length} source mapping{pseudonyms.length === 1 ? "" : "s"}</p>
+          <p className="muted small">{t(
+            pseudonyms.length === 1 ? "privacy.pseudonym.count.one" : "privacy.pseudonym.count.other",
+            { count: pseudonyms.length },
+          )}</p>
         </section>
       </div>
 
       <section className="privacy-section">
         <div className="section-head">
-          <h3>Withdrawal tombstones <span className="count-pill">{tombstones.length}</span></h3>
+          <h3>{t("privacy.tombstones.heading")} <span className="count-pill">{tombstones.length}</span></h3>
           <p className="muted small">
-            Immutable records of purges: no names, contacts or content are kept here. Secure cleanup runs
-            automatically after each withdrawal.
+            {t("privacy.tombstones.desc")}
           </p>
         </div>
         {tombstones.length === 0 ? (
           <div className="card privacy-empty">
-            <span className="muted small">No withdrawals recorded.</span>
+            <span className="muted small">{t("privacy.tombstones.empty")}</span>
           </div>
         ) : (
           <div className="tombstone-list">
-            {tombstones.map((t) => (
-              <div key={t.id} className="card tombstone-card">
+            {tombstones.map((tomb) => (
+              <div key={tomb.id} className="card tombstone-card">
                 <div className="tombstone-head">
                   <div>
-                    <strong>{t.participant_code || "Direct source withdrawal"}</strong>
-                    <span className="muted small"> · {t.purged_at}</span>
+                    <strong>{tomb.participant_code || t("privacy.tombstones.directWithdrawal")}</strong>
+                    <span className="muted small"> · {tomb.purged_at}</span>
                   </div>
-                  <span className={`badge ${t.vacuumed ? "consent-granted" : "consent-pending"}`}>
-                    {t.vacuumed ? "secure cleanup done" : "cleanup pending"}
+                  <span className={`badge ${tomb.vacuumed ? "consent-granted" : "consent-pending"}`}>
+                    {tomb.vacuumed ? t("privacy.tombstones.cleanupDone") : t("privacy.tombstones.cleanupPending")}
                   </span>
                 </div>
-                {typeof t.removed_counts.shared_with_tombstone === "string" ? (
+                {typeof tomb.removed_counts.shared_with_tombstone === "string" ? (
                   <p className="muted small">
-                    Scope: {t.purge_scope} · shared purge: {t.removed_counts.sources ?? 0} source
-                    {(t.removed_counts.sources ?? 0) === 1 ? "" : "s"} (full counts are on the primary tombstone)
-                    {t.reason ? ` · reason: ${t.reason}` : ""}
+                    {t(
+                      (tomb.removed_counts.sources ?? 0) === 1
+                        ? "privacy.tombstones.sharedScope.one"
+                        : "privacy.tombstones.sharedScope.other",
+                      {
+                        scope: tomb.purge_scope,
+                        sources: tomb.removed_counts.sources ?? 0,
+                      },
+                    )}
+                    {tomb.reason ? ` · ${t("privacy.tombstones.reason", { reason: tomb.reason })}` : ""}
                   </p>
                 ) : (
                   <p className="muted small">
-                    Scope: {t.purge_scope} · sources: {t.removed_counts.sources ?? 0} · memos: {t.removed_counts.memos ?? 0} ·
-                    references: {t.removed_counts.coding_references ?? 0} · audit events redacted: {t.removed_counts.audit_events_redacted ?? 0}
-                    {t.reason ? ` · reason: ${t.reason}` : ""}
+                    {t("privacy.tombstones.fullScope", {
+                      scope: tomb.purge_scope,
+                      sources: tomb.removed_counts.sources ?? 0,
+                      memos: tomb.removed_counts.memos ?? 0,
+                      references: tomb.removed_counts.coding_references ?? 0,
+                      auditEvents: tomb.removed_counts.audit_events_redacted ?? 0,
+                    })}
+                    {tomb.reason ? ` · ${t("privacy.tombstones.reason", { reason: tomb.reason })}` : ""}
                   </p>
                 )}
-                {!t.vacuumed && (
+                {!tomb.vacuumed && (
                   <div className="inline-actions">
-                    {t.maintenance_error && <span className="error-text small">{t.maintenance_error}</span>}
+                    {tomb.maintenance_error && <span className="error-text small">{tomb.maintenance_error}</span>}
                     <button className="btn subtle compact" disabled={busy} onClick={() => void retryVacuum()}>
-                      Retry secure cleanup
+                      {t("privacy.tombstones.retryCleanup")}
                     </button>
                   </div>
                 )}
@@ -894,85 +981,84 @@ export default function PrivacyPanel({
 
       <section className="privacy-section">
         <div className="section-head">
-          <h3>Static read-only share package</h3>
+          <h3>{t("privacy.share.heading")}</h3>
           <p className="muted small">
-            Download a self-contained offline HTML viewer or zip bundle (index.html, data.json, manifest.json).
-            No network calls, project settings or AI state are included; choose the redaction level before sharing.
+            {t("privacy.share.desc")}
           </p>
         </div>
         <div className="card row tight">
           <select
-            aria-label="Share redaction"
+            aria-label={t("privacy.share.redactionAria")}
             value={shareRedaction}
             onChange={(e) => setShareRedaction(e.target.value as "none" | "masked" | "consented")}
           >
-            <option value="masked">Masked (pseudonymised)</option>
-            <option value="consented">Consented sources only</option>
-            <option value="none">None (internal use)</option>
+            <option value="masked">{t("privacy.share.redaction.masked")}</option>
+            <option value="consented">{t("privacy.share.redaction.consented")}</option>
+            <option value="none">{t("privacy.share.redaction.none")}</option>
           </select>
           <button
             className="btn primary"
             disabled={busy}
             onClick={() => void run(async () => {
               await downloadSharePackage("html", shareRedaction);
-            }, "Share HTML downloaded.")}
+            }, t("privacy.notice.shareHtmlDownloaded"))}
           >
-            Download share HTML
+            {t("privacy.share.downloadHtml")}
           </button>
           <button
             className="btn ghost"
             disabled={busy}
             onClick={() => void run(async () => {
               await downloadSharePackage("zip", shareRedaction);
-            }, "Share package downloaded.")}
+            }, t("privacy.notice.shareZipDownloaded"))}
           >
-            Download share ZIP
+            {t("privacy.share.downloadZip")}
           </button>
         </div>
       </section>
 
       {newOpen && (
         <PanelModal
-          title="New consent record"
-          subtitle="Record participant consent and link the sources it covers."
+          title={t("privacy.newModal.title")}
+          subtitle={t("privacy.newModal.subtitle")}
           onClose={() => setNewOpen(false)}
         >
           <div className="modal-form privacy-form">
             <div className="privacy-form-grid">
               <label className="field">
-                <span>Participant code / pseudonym *</span>
-                <input autoFocus placeholder="e.g. P01" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+                <span>{t("privacy.newModal.codeLabel")}</span>
+                <input autoFocus placeholder={t("privacy.newModal.codePlaceholder")} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
               </label>
               <label className="field">
-                <span>Real name (optional, erased on withdrawal)</span>
+                <span>{t("privacy.newModal.nameLabel")}</span>
                 <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </label>
               <label className="field">
-                <span>Contact (optional)</span>
-                <input placeholder="email or phone" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} />
+                <span>{t("privacy.newModal.contactLabel")}</span>
+                <input placeholder={t("privacy.newModal.contactPlaceholder")} value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} />
               </label>
               <label className="field">
-                <span>Consent reference / form ID</span>
+                <span>{t("privacy.newModal.referenceLabel")}</span>
                 <input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
               </label>
               <label className="field">
-                <span>Expires on (optional)</span>
+                <span>{t("privacy.newModal.expiryLabel")}</span>
                 <input type="date" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })} />
               </label>
             </div>
             <fieldset className="purpose-set">
-              <legend>Purposes</legend>
+              <legend>{t("privacy.newModal.purposesLegend")}</legend>
               {CONSENT_PURPOSES.map((p) => (
                 <label key={p} className="check-row inline">
                   <input type="checkbox" checked={form.purposes.includes(p)} onChange={() => togglePurpose(p)} />
-                  <span>{p.replace("_", " ")}</span>
+                  <span>{purposeLabel(p, t)}</span>
                 </label>
               ))}
             </fieldset>
             <fieldset className="purpose-set">
-              <legend>Linked sources</legend>
+              <legend>{t("privacy.newModal.sourcesLegend")}</legend>
               {states.length === 0 ? (
-                <span className="muted small">Add sources first to link them.</span>
+                <span className="muted small">{t("privacy.newModal.noSources")}</span>
               ) : (
                 <div className="link-list">
                   {states.map((s) => (
@@ -996,9 +1082,9 @@ export default function PrivacyPanel({
               )}
             </fieldset>
             <div className="modal-actions">
-              <button className="btn ghost" onClick={() => setNewOpen(false)}>Cancel</button>
+              <button className="btn ghost" onClick={() => setNewOpen(false)}>{t("privacy.cancel")}</button>
               <button className="btn primary" disabled={busy} onClick={() => void createConsent()}>
-                Create consent
+                {t("privacy.newModal.create")}
               </button>
             </div>
           </div>
@@ -1007,8 +1093,8 @@ export default function PrivacyPanel({
 
       {withdrawTarget && (
         <PanelModal
-          title={`Withdraw consent ${withdrawTarget.participant_code}?`}
-          subtitle="This permanently deletes linked sources and derived snapshots and cannot be undone."
+          title={t("privacy.withdraw.title", { code: withdrawTarget.participant_code })}
+          subtitle={t("privacy.withdraw.subtitle")}
           onClose={() => { setWithdrawTarget(null); setWithdrawError(null); }}
         >
           <div className="modal-form">
@@ -1018,22 +1104,34 @@ export default function PrivacyPanel({
               </div>
             )}
             <div className="warning-box">
-              <strong>{withdrawTarget.source_ids.length} linked source{withdrawTarget.source_ids.length === 1 ? "" : "s"} and {(withdrawTarget.case_ids || []).length} linked case{(withdrawTarget.case_ids || []).length === 1 ? "" : "s"} will be purged</strong>
+              <strong>{t("privacy.withdraw.purgeSummary", {
+                sources: t(
+                  withdrawTarget.source_ids.length === 1
+                    ? "privacy.withdraw.purgeSources.one"
+                    : "privacy.withdraw.purgeSources.other",
+                  { count: withdrawTarget.source_ids.length },
+                ),
+                cases: t(
+                  (withdrawTarget.case_ids || []).length === 1
+                    ? "privacy.withdraw.purgeCases.one"
+                    : "privacy.withdraw.purgeCases.other",
+                  { count: (withdrawTarget.case_ids || []).length },
+                ),
+              })}</strong>
               <p className="small" data-testid="withdraw-targets">
-                Sources: {withdrawTarget.source_ids.length
-                  ? withdrawTarget.source_ids.map((sid) =>
-                      sourceName.get(sid) || sid).join(", ")
-                  : "None"}. Cases: {(withdrawTarget.case_ids || []).length
-                  ? (withdrawTarget.cases || []).map((c) =>
-                      c.case_name || c.case_id).join(", ")
-                  : "None"}.
+                {t("privacy.withdraw.targets", {
+                  sources: withdrawTarget.source_ids.length
+                    ? withdrawTarget.source_ids.map((sid) =>
+                        sourceName.get(sid) || sid).join(", ")
+                    : t("privacy.none"),
+                  cases: (withdrawTarget.case_ids || []).length
+                    ? (withdrawTarget.cases || []).map((c) =>
+                        c.case_name || c.case_id).join(", ")
+                    : t("privacy.none"),
+                })}
               </p>
               <p className="small">
-                Regions, codings, annotations, linked memos, AI runs, query snapshots, matrices and saved-report
-                content derived from these sources are removed or invalidated. Cases whose bound sources are all
-                withdrawn are purged; mixed cases are scrubbed and unlinked from purged sources. Nested child
-                sources under these sources are purged with them, and any other consent linked only to them is
-                withdrawn too. A tombstone records the purge without names or content.
+                {t("privacy.withdraw.impact")}
               </p>
             </div>
             <label className="check-row">
@@ -1042,7 +1140,7 @@ export default function PrivacyPanel({
                 checked={withdrawRedactResidual}
                 onChange={(e) => setWithdrawRedactResidual(e.target.checked)}
               />
-              <span>Also sentence-redact withdrawn identifiers/PII in surviving memos, annotations, logbook, chat and analysis text</span>
+              <span>{t("privacy.withdraw.redactResidual")}</span>
             </label>
             <label className="check-row">
               <input
@@ -1050,35 +1148,33 @@ export default function PrivacyPanel({
                 checked={withdrawPurgeMemos}
                 onChange={(e) => setWithdrawPurgeMemos(e.target.checked)}
               />
-              <span>Also purge unlinked memos containing withdrawn identifiers or PII patterns</span>
+              <span>{t("privacy.withdraw.purgeMemos")}</span>
             </label>
             <label className="field">
-              <span>Reason (optional)</span>
+              <span>{t("privacy.withdraw.reasonLabel")}</span>
               <input
                 autoFocus
-                placeholder="e.g. participant request"
+                placeholder={t("privacy.withdraw.reasonPlaceholder")}
                 value={withdrawReason}
                 onChange={(e) => setWithdrawReason(e.target.value)}
               />
               <span className="muted small">
-                The reason is stored permanently in the tombstone — do not enter names, emails or other
-                identifiers here.
+                {t("privacy.withdraw.reasonHelp")}
               </span>
             </label>
             <p className="muted small">
-              External backups and exports created before withdrawal are outside this project file and must be
-              destroyed separately.
+              {t("privacy.withdraw.backupsNote")}
             </p>
             <div className="modal-actions">
-              <button className="btn ghost" onClick={() => { setWithdrawTarget(null); setWithdrawError(null); }}>Cancel</button>
+              <button className="btn ghost" onClick={() => { setWithdrawTarget(null); setWithdrawError(null); }}>{t("privacy.cancel")}</button>
               <button className="btn danger" disabled={busy} onClick={() => void withdrawConsent()}>
-                Withdraw and securely delete
+                {t("privacy.withdraw.confirm")}
               </button>
             </div>
           </div>
         </PanelModal>
       )}
-      {settings === null && !loaded && <p className="muted pad">Loading privacy settings…</p>}
+      {settings === null && !loaded && <p className="muted pad">{t("privacy.loading")}</p>}
     </div>
   );
 }

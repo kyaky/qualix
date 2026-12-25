@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+### Added
+
+- Offline application localization foundation: shared `en` and `zh-CN` JSON
+  catalogs under `static/i18n/`, a React `I18nProvider` and classic workspace
+  adapter with live switching, a cross-origin preference endpoint
+  (`GET/PUT /api/v1/preferences/ui`) stored in user-level `preferences.json`,
+  localized Tauri menu labels/dialogs, and initial translations for navigation,
+  overview, source import, coding, privacy, survey import, dataset grid and
+  classic workspace chrome.
+
 ## [0.1.1] - 2026-12-25
 
 ### Added

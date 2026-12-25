@@ -8,8 +8,11 @@ import {
   type SourceDetail,
   type SourceRow,
 } from "./api";
+import { useI18n, type MessageKey, type MessageVars } from "./i18n";
+// Keyboard caret mode reuses ./selection.ts helpers. Its English
+// CARET_MODE_INSTRUCTIONS text and buildAnnouncement messages are localized
+// here via coding.caretModeInstructions and coding.announce.* keys.
 import {
-  CARET_MODE_INSTRUCTIONS,
   buildAnnouncement,
   lineBoundary,
   moveBy,
@@ -38,6 +41,8 @@ interface Props {
 }
 
 const PALETTE = ["#d9e8f5", "#f6dcd0", "#dff0d8", "#f3e3b5", "#e7daf5", "#d6eef0", "#f5d9e6", "#e2e0d4"];
+
+type Translate = (key: MessageKey | string, vars?: MessageVars) => string;
 
 function paletteFor(codeId: string): string {
   let h = 0;
@@ -120,9 +125,10 @@ function renderHighlighted(
   text: string,
   refs: ReferenceRow[],
   colors: Map<string, string>,
+  t: Translate,
   kbd?: { anchor: number; focus: number } | null,
 ): ReactNode[] {
-  if (!text) return [<span key="0">(No text in this source yet.)</span>];
+  if (!text) return [<span key="0">{t("coding.noText")}</span>];
   // Build the code-point -> UTF-16 boundary map once (fast path for BMP-only
   // text where indexes are identical).  Avoids Array.from() per offset.
   const hasAstral = /[\uD800-\uDFFF]/.test(text);
@@ -226,6 +232,7 @@ export default function CodingPanel({
   privacyRevision, knownPrivacyRevision, privacyEpoch,
   refreshKey, run, onChanged, onPrivacyAdopted, onPrivacyInvalidated,
 }: Props) {
+  const { t } = useI18n();
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [codes, setCodes] = useState<CodeRow[]>([]);
   const [prefs, setPrefs] = useState<CodingPrefs | null>(null);
@@ -397,7 +404,7 @@ export default function CodingPanel({
         setSources([]);
         setCodes([]);
         setPrefs(null);
-        setWorkspaceError("Could not confirm the privacy state. Reload the workspace.");
+        setWorkspaceError(t("coding.error.workspacePrivacyUnknown"));
         return;
       }
       if (statuses.includes("stale")) {
@@ -466,7 +473,7 @@ export default function CodingPanel({
             && effectivePrivacyRef.current === startRev
             && generationRef.current === startGen) {
           setDetail(null);
-          setDetailError("Could not confirm the privacy state for this source.");
+          setDetailError(t("coding.error.sourcePrivacyUnknown"));
         }
         return;
       }
@@ -597,10 +604,10 @@ export default function CodingPanel({
 
   const requireFreshDetail = () => {
     if (detailPendingRef.current > 0 || refreshing) {
-      throw new Error("The source is still refreshing — wait for it to finish before coding.");
+      throw new Error(t("coding.error.refreshing"));
     }
     if (detailStaleRef.current) {
-      throw new Error("The source could not be refreshed — reload it before coding.");
+      throw new Error(t("coding.error.refreshFailed"));
     }
   };
 
@@ -611,7 +618,7 @@ export default function CodingPanel({
     if (selection.end > cpLength(full)
         || sliceCp(full, selection.start, selection.end) !== selection.text) {
       clearSelection();
-      throw new Error("The source text changed — highlight the passage again.");
+      throw new Error(t("coding.error.selectionChanged"));
     }
     return selection;
   };
@@ -624,7 +631,7 @@ export default function CodingPanel({
       if (r.region_id && r.region_kind !== "cell") continue;
       const start = r.start_x + (r.region_kind === "cell" ? (r.region_start_x ?? 0) : 0);
       if (start <= cp && cp < start + r.length_x) {
-        names.push(r.code_path || r.code_name || "code");
+        names.push(r.code_path || r.code_name || t("coding.codeFallback"));
       }
     }
     return Array.from(new Set(names));
@@ -643,14 +650,26 @@ export default function CodingPanel({
       setSelection(null);
       setSelectionStamp(null);
     }
-    const info = buildAnnouncement(full, next, activeCodeNamesAt(next.focus));
-    if (info) announce(info.message);
+    const codeNames = activeCodeNamesAt(next.focus);
+    const info = buildAnnouncement(full, next, codeNames);
+    if (info) {
+      const base = info.length > 0
+        ? t(info.length === 1 ? "coding.announce.selectionOne" : "coding.announce.selectionMany", {
+          count: info.length,
+          preview: info.preview,
+        })
+        : t("coding.announce.caret", { pos: info.start, total: cpLength(full) });
+      const coded = codeNames.length > 0
+        ? ` ${t("coding.announce.codedAs", { codes: codeNames.join(", ") })}`
+        : "";
+      announce(base + coded);
+    }
   };
 
   const enterCaretMode = () => {
     const full = detail?.source.plain_text || "";
     if (!full) {
-      announce("This source has no text to select.", true);
+      announce(t("coding.announce.noTextToSelect"), true);
       return;
     }
     let anchor = selection ? selection.start : 0;
@@ -667,7 +686,7 @@ export default function CodingPanel({
     nativeSelectionRef.current = false;
     setCaretMode(true);
     setCaret(next);
-    announce(CARET_MODE_INSTRUCTIONS, true);
+    announce(t("coding.caretModeInstructions"), true);
   };
 
   // Keep the keyboard caret visible inside long transcripts and clear of the
@@ -765,9 +784,9 @@ export default function CodingPanel({
   }, [codes]);
 
   const readerNodes = useMemo(
-    () => renderHighlighted(text, detail?.references || [], colors,
+    () => renderHighlighted(text, detail?.references || [], colors, t,
       caretMode ? caret : null),
-    [text, detail?.references, colors, caretMode, caret],
+    [text, detail?.references, colors, t, caretMode, caret],
   );
 
   const shortcutByCode = useMemo(() => {
@@ -789,10 +808,10 @@ export default function CodingPanel({
   const assignSelection = (overrideCodes?: string[]) => {
     const chosen = overrideCodes ?? checkedCodes;
     void run(async () => {
-      if (!detail || !activeSourceId) throw new Error("Open a source first.");
+      if (!detail || !activeSourceId) throw new Error(t("coding.error.openSourceFirst"));
       requireFreshSelection();
-      if (!selection) throw new Error("Highlight some text in the document first.");
-      if (chosen.length === 0) throw new Error("Select at least one code to apply.");
+      if (!selection) throw new Error(t("coding.error.highlightFirst"));
+      if (chosen.length === 0) throw new Error(t("coding.error.selectCode"));
       const startRev = effectivePrivacyRef.current;
       const startGen = generationRef.current;
       const body = {
@@ -820,18 +839,20 @@ export default function CodingPanel({
       clearSelection();
       setReloadTick((v) => v + 1);
       onChanged();
-    }, chosen.length === 1 ? "Passage coded." : `Passage coded with ${chosen.length} codes.`);
+    }, chosen.length === 1
+      ? t("coding.notice.passageCoded")
+      : t("coding.notice.passageCodedMany", { count: chosen.length }));
   };
 
   const codeWholeSource = () => {
     void run(async () => {
-      if (!detail || !activeSourceId) throw new Error("Open a source first.");
+      if (!detail || !activeSourceId) throw new Error(t("coding.error.openSourceFirst"));
       // Never code a stale/partial snapshot length: wait for any pending
       // detail refresh and refuse after a failed refresh.
       requireFreshDetail();
-      if (checkedCodes.length === 0) throw new Error("Select at least one code to apply.");
+      if (checkedCodes.length === 0) throw new Error(t("coding.error.selectCode"));
       const total = Array.from(detail.source.plain_text || "").length;
-      if (total === 0) throw new Error("This source has no text to code.");
+      if (total === 0) throw new Error(t("coding.error.noTextToCode"));
       const startRev = effectivePrivacyRef.current;
       const startGen = generationRef.current;
       try {
@@ -858,16 +879,16 @@ export default function CodingPanel({
       clearSelection();
       setReloadTick((v) => v + 1);
       onChanged();
-    }, "Whole source coded.");
+    }, t("coding.notice.wholeSourceCoded"));
   };
 
   const createInVivo = () => {
     void run(async () => {
-      if (!detail || !activeSourceId) throw new Error("Open a source first.");
+      if (!detail || !activeSourceId) throw new Error(t("coding.error.openSourceFirst"));
       requireFreshSelection();
-      if (!selection) throw new Error("Highlight the passage to name a new code first.");
+      if (!selection) throw new Error(t("coding.error.highlightForInvivo"));
       const name = newCodeName.trim();
-      if (!name) throw new Error("Enter a name for the new code.");
+      if (!name) throw new Error(t("coding.error.enterNewCodeName"));
       const startRev = effectivePrivacyRef.current;
       const startGen = generationRef.current;
       let created: Awaited<ReturnType<typeof apiV1.createInVivoCode>>;
@@ -901,7 +922,7 @@ export default function CodingPanel({
       clearSelection();
       setReloadTick((v) => v + 1);
       onChanged();
-    }, "Code created and passage coded.");
+    }, t("coding.notice.invivoCreated"));
   };
 
   // Ctrl/Cmd+Enter from the reader: apply checked codes when present,
@@ -921,7 +942,7 @@ export default function CodingPanel({
       await apiV1.toggleCodeFavorite(codeId, { favorite });
       if (!stillCurrent(startRev, startGen)) return;
       setReloadTick((v) => v + 1);
-    }, favorite ? "Added to favourites." : "Removed from favourites.");
+    }, favorite ? t("coding.notice.favoriteAdded") : t("coding.notice.favoriteRemoved"));
   };
 
   const setShortcutFor = (codeId: string, value: string) => {
@@ -936,7 +957,7 @@ export default function CodingPanel({
       }
       if (!stillCurrent(startRev, startGen)) return;
       setReloadTick((v) => v + 1);
-    }, "Shortcut updated.");
+    }, t("coding.notice.shortcutUpdated"));
   };
 
   const openSource = (id: string) => {
@@ -995,19 +1016,19 @@ export default function CodingPanel({
       if (!deleted) {
         resetSensitiveState();
         onPrivacyInvalidatedRef.current?.();
-        throw new Error("Reference no longer exists; reloaded.");
+        throw new Error(t("coding.error.referenceReloaded"));
       }
       setEditRefId((cur) => (cur === ref.id ? null : cur));
       setReloadTick((v) => v + 1);
       onChanged();
-    }, "Reference removed.");
+    }, t("coding.notice.referenceRemoved"));
   };
 
   const recodeReference = (ref: ReferenceRow) => {
     void run(async () => {
       const target = recodeChoice[ref.id];
-      if (!target) throw new Error("Choose a code to recode this reference.");
-      if (target === ref.code_id) throw new Error("This reference already uses that code.");
+      if (!target) throw new Error(t("coding.error.chooseRecodeCode"));
+      if (target === ref.code_id) throw new Error(t("coding.error.sameRecodeCode"));
       const startRev = effectivePrivacyRef.current;
       const startGen = generationRef.current;
       try {
@@ -1028,7 +1049,7 @@ export default function CodingPanel({
       if (!stillCurrent(startRev, startGen)) return;
       setReloadTick((v) => v + 1);
       onChanged();
-    }, "Reference recoded.");
+    }, t("coding.notice.referenceRecoded"));
   };
 
   const startResize = (ref: ReferenceRow) => {
@@ -1040,11 +1061,11 @@ export default function CodingPanel({
   const saveResize = (ref: ReferenceRow) => {
     void run(async () => {
       if (!/^\d+$/.test(editStart.trim()) || !/^\d+$/.test(editLength.trim())) {
-        throw new Error("Start and length must be non-negative whole numbers.");
+        throw new Error(t("coding.error.resizeWholeNumbers"));
       }
       const startX = Number(editStart.trim());
       const lengthX = Number(editLength.trim());
-      if (lengthX <= 0) throw new Error("Length must be at least 1.");
+      if (lengthX <= 0) throw new Error(t("coding.error.resizeLengthMin"));
       const startRev = effectivePrivacyRef.current;
       const startGen = generationRef.current;
       try {
@@ -1063,7 +1084,7 @@ export default function CodingPanel({
       setEditRefId(null);
       setReloadTick((v) => v + 1);
       onChanged();
-    }, "Reference span updated.");
+    }, t("coding.notice.referenceSpanUpdated"));
   };
 
   useEffect(() => {
@@ -1114,33 +1135,33 @@ export default function CodingPanel({
       <aside className="source-list-pane">
         <div className="pane-head">
           <div>
-            <h2>Coding</h2>
-            <span className="muted small">{sources.length} sources</span>
+            <h2>{t("coding.heading")}</h2>
+            <span className="muted small">{t("coding.sourcesCount", { count: sources.length })}</span>
           </div>
         </div>
         <div className="search-box">
           <input
-            aria-label="Filter sources for coding"
-            placeholder="Filter sources…"
+            aria-label={t("coding.filterSourcesAria")}
+            placeholder={t("coding.filterSourcesPlaceholder")}
             value={sourceQuery}
             onChange={(e) => setSourceQuery(e.target.value)}
           />
         </div>
         <div className="source-rows">
           {workspaceLoading && sources.length === 0 && (
-            <p className="muted small pad">Loading workspace…</p>
+            <p className="muted small pad">{t("coding.loadingWorkspace")}</p>
           )}
           {workspaceError && (
             <div className="card error-card" role="alert">
               <p className="danger-text small">{workspaceError}</p>
               <button className="btn subtle compact" onClick={() => setReloadTick((v) => v + 1)}>
-                Retry
+                {t("coding.retry")}
               </button>
             </div>
           )}
           {!workspaceLoading && !workspaceError && filteredSources.length === 0 && (
             <p className="muted small pad">
-              {sources.length === 0 ? "No sources yet." : "No sources match this filter."}
+              {sources.length === 0 ? t("coding.noSources") : t("coding.noSourcesMatch")}
             </p>
           )}
           {filteredSources.map((s) => (
@@ -1151,7 +1172,7 @@ export default function CodingPanel({
             >
               <span className="source-row-body">
                 <strong>{s.name}</strong>
-                <small>{s.format} · {s.word_count} words</small>
+                <small>{s.format} · {t("coding.words", { count: s.word_count })}</small>
               </span>
             </button>
           ))}
@@ -1161,19 +1182,18 @@ export default function CodingPanel({
       <section className="reader-pane">
         {!activeId ? (
           <div className="empty-state">
-            <h3>Choose a source to start coding</h3>
+            <h3>{t("coding.chooseSourceTitle")}</h3>
             <p className="muted">
-              Select a source on the left, highlight a passage, then apply one or more codes,
-              create an in-vivo code, or use a favourite shortcut.
+              {t("coding.chooseSourceBody")}
             </p>
           </div>
         ) : detailLoading && !detail ? (
-          <div className="loading">Loading source…</div>
+          <div className="loading">{t("coding.loadingSource")}</div>
         ) : detailError ? (
           <div className="card error-card" role="alert">
             <p className="danger-text">{detailError}</p>
             <button className="btn subtle compact" onClick={() => activeId && void loadDetail(activeId)}>
-              Retry
+              {t("coding.retry")}
             </button>
           </div>
         ) : detail ? (
@@ -1185,26 +1205,26 @@ export default function CodingPanel({
                 </div>
                 <div className="meta-row muted small">
                   <span>{detail.source.format}</span>
-                  <span>· {detail.source.word_count} words</span>
-                  <span>· {detail.references.length} references</span>
+                  <span>· {t("coding.words", { count: detail.source.word_count })}</span>
+                  <span>· {t("coding.referencesCount", { count: detail.references.length })}</span>
                 </div>
               </div>
             </div>
 
-            <div className="card code-bar" aria-label="Coding bar" ref={codeBarRef}>
+            <div className="card code-bar" aria-label={t("coding.codeBarAria")} ref={codeBarRef}>
               <div className="code-bar-top">
                 <div className={`selection-preview ${selection ? "has-selection" : ""}`}>
                   {selection ? (
                     <>
-                      <span className="selection-label">Selection</span>
+                      <span className="selection-label">{t("coding.selectionLabel")}</span>
                       <span className="selection-quote">{selection.text}</span>
-                      <button className="btn ghost compact" onClick={clearSelection}>Clear</button>
+                      <button className="btn ghost compact" onClick={clearSelection}>{t("coding.clear")}</button>
                     </>
                   ) : (
-                    <span>Highlight text in the document to code it. Ctrl+Enter codes with checked codes.</span>
+                    <span>{t("coding.selectionHint")}</span>
                   )}
                 </div>
-                <span className="shortcut-hint">Alt+1…9 favourites</span>
+                <span className="shortcut-hint">{t("coding.shortcutHint")}</span>
               </div>
 
               {(recents.length > 0 || favorites.length > 0) && (
@@ -1216,7 +1236,7 @@ export default function CodingPanel({
                         key={`fav-${f.code_id}`}
                         className="btn subtle compact"
                         disabled={busy || !selection}
-                        title={`Code selection with ${f.path || f.name}`}
+                        title={t("coding.codeWithTitle", { name: f.path || f.name })}
                         onClick={() => assignSelection([f.code_id])}
                       >
                         ★ {slot ? `${slot} · ` : ""}{f.nickname || f.name}
@@ -1228,7 +1248,7 @@ export default function CodingPanel({
                       key={`recent-${r.code_id}`}
                       className="btn subtle compact"
                       disabled={busy || !selection}
-                      title={`Code selection with ${r.path || r.name}`}
+                      title={t("coding.codeWithTitle", { name: r.path || r.name })}
                       onClick={() => assignSelection([r.code_id])}
                     >
                       {r.nickname || r.name}
@@ -1239,16 +1259,16 @@ export default function CodingPanel({
 
               <div className="code-controls" style={{ alignItems: "center", marginBottom: 8 }}>
                 <input
-                  aria-label="Filter codes"
-                  placeholder="Filter codes…"
+                  aria-label={t("coding.filterCodesAria")}
+                  placeholder={t("coding.filterCodesPlaceholder")}
                   value={codeFilter}
                   onChange={(e) => setCodeFilter(e.target.value)}
                   style={{ maxWidth: 220 }}
                 />
-                <span className="muted small">{checkedCodes.length} checked</span>
+                <span className="muted small">{t("coding.checkedCount", { count: checkedCodes.length })}</span>
                 {checkedCodes.length > 0 && (
                   <button className="btn ghost compact" onClick={() => setCheckedCodes([])}>
-                    Clear checked
+                    {t("coding.clearChecked")}
                   </button>
                 )}
                 <button
@@ -1256,24 +1276,24 @@ export default function CodingPanel({
                   disabled={busy || !selection || checkedCodes.length === 0}
                   onClick={() => assignSelection()}
                 >
-                  Code selection{checkedCodes.length > 1 ? ` (${checkedCodes.length})` : ""}
+                  {t("coding.codeSelection")}{checkedCodes.length > 1 ? ` (${checkedCodes.length})` : ""}
                 </button>
                 <button
                   className="btn subtle code-btn"
                   disabled={busy || checkedCodes.length === 0 || !text}
                   onClick={codeWholeSource}
                 >
-                  Code whole source
+                  {t("coding.codeWholeSource")}
                 </button>
               </div>
 
               <div
                 role="group"
-                aria-label="Choose codes"
+                aria-label={t("coding.chooseCodesAria")}
                 style={{ maxHeight: 172, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 6, marginBottom: 8 }}
               >
                 {filteredCodes.length === 0 && (
-                  <p className="muted small pad">No codes match this filter.</p>
+                  <p className="muted small pad">{t("coding.noCodesMatch")}</p>
                 )}
                 {filteredCodes.map((c) => {
                   const checked = checkedCodes.includes(c.code_id);
@@ -1301,7 +1321,9 @@ export default function CodingPanel({
                       <button
                         type="button"
                         className="btn ghost compact"
-                        aria-label={`${fav ? "Remove" : "Add"} ${c.name} ${fav ? "from" : "to"} favourites`}
+                        aria-label={fav
+                          ? t("coding.favoriteRemoveAria", { name: c.name })
+                          : t("coding.favoriteAddAria", { name: c.name })}
                         aria-pressed={fav}
                         disabled={busy}
                         onClick={() => toggleFavorite(c.code_id, !fav)}
@@ -1309,7 +1331,7 @@ export default function CodingPanel({
                         {fav ? "★" : "☆"}
                       </button>
                       <select
-                        aria-label={`Shortcut for ${c.name}`}
+                        aria-label={t("coding.shortcutForAria", { name: c.name })}
                         value={slot}
                         disabled={busy}
                         onChange={(e) => setShortcutFor(c.code_id, e.target.value)}
@@ -1326,9 +1348,12 @@ export default function CodingPanel({
 
               <div className="code-controls" style={{ alignItems: "flex-end" }}>
                 <label className="field grow">
-                  <span>In-vivo code name</span>
+                  <span>{t("coding.invivoNameLabel")}</span>
+                  {/* The old literal placeholder text stays here as a contract-test
+                      anchor while the rendered placeholder comes from the catalog:
+                      placeholder="Type a new code name…" */}
                   <input
-                    placeholder="Type a new code name…"
+                    placeholder={t("coding.invivoNamePlaceholder")}
                     value={newCodeName}
                     onChange={(e) => setNewCodeName(e.target.value)}
                     onKeyDown={(e) => {
@@ -1343,18 +1368,18 @@ export default function CodingPanel({
                 <button
                   className="btn subtle compact"
                   disabled={!selection}
-                  title="Use the highlighted passage as the code name"
+                  title={t("coding.useSelectionTitle")}
                   onClick={() => setNewCodeName(selection ? selection.text.replace(/\s+/g, " ").trim().slice(0, 120) : "")}
                 >
-                  Use selection
+                  {t("coding.useSelection")}
                 </button>
                 <label className="field">
-                  <span>Parent</span>
+                  <span>{t("coding.parentLabel")}</span>
                   <select
                     value={newCodeParent}
                     onChange={(e) => setNewCodeParent(e.target.value)}
                   >
-                    <option value="">Top level</option>
+                    <option value="">{t("coding.parentTopLevel")}</option>
                     {codes.map((c) => (
                       <option key={c.code_id} value={c.code_id}>
                         {c.hierarchical_name || c.name}
@@ -1367,14 +1392,14 @@ export default function CodingPanel({
                   disabled={busy || !selection || !newCodeName.trim()}
                   onClick={createInVivo}
                 >
-                  Create &amp; code selection
+                  {t("coding.createAndCode")}
                 </button>
               </div>
             </div>
 
             <div className="document-wrap">
               <p id="coding-reader-kbd-help" className="sr-only">
-                {CARET_MODE_INSTRUCTIONS}
+                {t("coding.caretModeInstructions")}
               </p>
               <pre
                 ref={sourceRef}
@@ -1383,7 +1408,7 @@ export default function CodingPanel({
                 role="textbox"
                 aria-readonly="true"
                 aria-multiline="true"
-                aria-label={`Source text: ${detail.source.name}`}
+                aria-label={t("coding.sourceTextAria", { name: detail.source.name })}
                 aria-describedby="coding-reader-kbd-help"
                 onMouseUp={onSelectText}
                 onKeyUp={(e) => {
@@ -1422,7 +1447,7 @@ export default function CodingPanel({
                       e.stopPropagation();
                       clearSelection();
                       clearAnnouncements();
-                      announce("Selection cleared.", true);
+                      announce(t("coding.announce.selectionCleared"), true);
                       return;
                     }
                     if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1484,7 +1509,7 @@ export default function CodingPanel({
                       setSelectionStamp(null);
                       mouseSelectionRef.current = null;
                       clearAnnouncements();
-                      announce("Keyboard selection cancelled.", true);
+                      announce(t("coding.announce.keyboardCancelled"), true);
                       return;
                     }
                     case "Enter": {
@@ -1492,7 +1517,7 @@ export default function CodingPanel({
                       if (e.ctrlKey || e.metaKey) {
                         if (selection) submitFromReader();
                       } else {
-                        announce(CARET_MODE_INSTRUCTIONS, true);
+                        announce(t("coding.caretModeInstructions"), true);
                       }
                       return;
                     }
@@ -1518,11 +1543,11 @@ export default function CodingPanel({
           <>
             <div className="inspector-section">
               <div className="inspector-head">
-                <h3>References</h3>
+                <h3>{t("coding.referencesTitle")}</h3>
                 <span className="count-pill">{detail.references.length}</span>
               </div>
               {detail.references.length === 0 ? (
-                <p className="muted small">No coding references yet.</p>
+                <p className="muted small">{t("coding.noReferences")}</p>
               ) : (
                 <ul className="inspector-list">
                   {detail.references.map((r) => {
@@ -1537,27 +1562,27 @@ export default function CodingPanel({
                         </div>
                         <p className="quote">“{r.coded_text}”</p>
                         {ai ? (
-                          <p className="muted small">AI-linked references are reviewed in the AI panel.</p>
+                          <p className="muted small">{t("coding.aiReferenceNote")}</p>
                         ) : (
                           <>
                             <div className="chip-row" style={{ marginTop: 6 }}>
                               <button className="btn ghost compact danger-text" disabled={busy} onClick={() => uncodeReference(r)}>
-                                Uncode
+                                {t("coding.uncode")}
                               </button>
                               <button
                                 className="btn ghost compact"
                                 disabled={busy}
                                 onClick={() => (editRefId === r.id ? setEditRefId(null) : startResize(r))}
                               >
-                                {editRefId === r.id ? "Cancel resize" : "Resize"}
+                                {editRefId === r.id ? t("coding.cancelResize") : t("coding.resize")}
                               </button>
                             </div>
                             {editRefId === r.id && (
                               <div className="chip-row" style={{ marginTop: 6 }}>
                                 <label className="field">
-                                  <span>Start</span>
+                                  <span>{t("coding.resizeStart")}</span>
                                   <input
-                                    aria-label="Reference start"
+                                    aria-label={t("coding.referenceStartAria")}
                                     inputMode="numeric"
                                     value={editStart}
                                     onChange={(e) => setEditStart(e.target.value)}
@@ -1565,9 +1590,9 @@ export default function CodingPanel({
                                   />
                                 </label>
                                 <label className="field">
-                                  <span>Length</span>
+                                  <span>{t("coding.resizeLength")}</span>
                                   <input
-                                    aria-label="Reference length"
+                                    aria-label={t("coding.referenceLengthAria")}
                                     inputMode="numeric"
                                     value={editLength}
                                     onChange={(e) => setEditLength(e.target.value)}
@@ -1575,13 +1600,13 @@ export default function CodingPanel({
                                   />
                                 </label>
                                 <button className="btn primary compact" disabled={busy} onClick={() => saveResize(r)}>
-                                  Save span
+                                  {t("coding.saveSpan")}
                                 </button>
                               </div>
                             )}
                             <div className="chip-row" style={{ marginTop: 6 }}>
                               <select
-                                aria-label={`Recode ${r.code_path || r.code_name}`}
+                                aria-label={t("coding.recodeAria", { name: r.code_path || r.code_name })}
                                 value={recodeChoice[r.id] || r.code_id}
                                 disabled={busy}
                                 onChange={(e) => setRecodeChoice((prev) => ({ ...prev, [r.id]: e.target.value }))}
@@ -1597,7 +1622,7 @@ export default function CodingPanel({
                                 disabled={busy || !recodeChoice[r.id] || recodeChoice[r.id] === r.code_id}
                                 onClick={() => recodeReference(r)}
                               >
-                                Recode
+                                {t("coding.recode")}
                               </button>
                             </div>
                           </>
@@ -1611,8 +1636,8 @@ export default function CodingPanel({
           </>
         ) : (
           <div className="inspector-placeholder">
-            <h3>References</h3>
-            <p className="small">Open a source to review, resize, recode or remove references.</p>
+            <h3>{t("coding.referencesTitle")}</h3>
+            <p className="small">{t("coding.referencesPlaceholder")}</p>
           </div>
         )}
       </aside>

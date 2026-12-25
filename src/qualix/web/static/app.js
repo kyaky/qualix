@@ -4,6 +4,7 @@
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const T = (key, vars) => (window.QualixI18n ? window.QualixI18n.t(key, vars) : key);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[c]));
@@ -302,7 +303,7 @@ async function ribbonAction(action) {
   switch (action) {
     case "nav-toggle": $("#workspace").classList.toggle("nav-collapsed"); break;
     case "start": switchView("welcome"); break;
-    case "refresh": await refreshAll(); toast("Refreshed"); break;
+    case "refresh": await refreshAll(); toast(T("classic.common.refreshed")); break;
     case "new-folder": promptNewItem("folder", "New folder"); break;
     case "new-code": promptNewItem("code", "New code"); break;
     case "new-case": promptNewItem("case", "New case"); break;
@@ -333,13 +334,13 @@ async function ribbonAction(action) {
 async function undoRedo(kind) {
   try {
     const res = await api(`/api/${kind}`, { method: "POST" });
-    if (kind === "undo" && !res.undone) { toast("Nothing to undo"); return; }
-    if (kind === "redo" && !res.redone) { toast("Nothing to redo"); return; }
+    if (kind === "undo" && !res.undone) { toast(T("classic.common.nothingUndo")); return; }
+    if (kind === "redo" && !res.redone) { toast(T("classic.common.nothingRedo")); return; }
     S.activeSource = null;
     S.activeSourceData = null;
     S.activeCode = null;
     S.activeCodeData = null;
-    toast(kind === "undo" ? "Undone" : "Redone");
+    toast(T(kind === "undo" ? "classic.common.undone" : "classic.common.redone"));
     await refreshAll();
     if (S.view === "sources") renderSourceViewer();
   } catch (e) { toast(e.message); }
@@ -348,8 +349,8 @@ async function undoRedo(kind) {
 async function verifyAudit() {
   try {
     const res = await api("/api/audit/verify");
-    if (res.ok) toast(`Audit chain OK — ${res.events} event${res.events === 1 ? "" : "s"}`);
-    else toast(`Audit chain broken — ${res.errors.length} issue${res.errors.length === 1 ? "" : "s"}`);
+    if (res.ok) toast(T("classic.audit.ok", { count: res.events }));
+    else toast(T("classic.audit.broken", { count: res.errors.length }));
   } catch (e) { toast(e.message); }
 }
 
@@ -719,13 +720,13 @@ function renderSourceViewer() {
     openSource(src.item_id);
   };
   $$(".ref-delete:not(.ann-delete)", box).forEach((btn) => btn.addEventListener("click", async () => {
-    if (!confirm("Remove this coding reference?")) return;
+    if (!confirm(T("classic.coding.removeRefConfirm"))) return;
     await api(`/api/references/${btn.dataset.ref}`, { method: "DELETE" });
     await openSource(src.item_id);
     refreshTree(); loadCodes(); refreshProjectChrome();
   }));
   $$(".ann-delete", box).forEach((btn) => btn.addEventListener("click", async () => {
-    if (!confirm("Delete this annotation?")) return;
+    if (!confirm(T("classic.coding.deleteAnnotationConfirm"))) return;
     await api(`/api/annotations/${btn.dataset.ann}`, { method: "DELETE" });
     await openSource(src.item_id);
     refreshProjectChrome();
@@ -735,16 +736,16 @@ function renderSourceViewer() {
 async function startAnnotationSelection() {
   const container = $("#source-text");
   const offs = selectionOffsets(container);
-  if (!offs) { toast("Select some text in the source first."); return; }
+  if (!offs) { toast(T("classic.coding.selectFirst")); return; }
   const fullText = S.activeSource.plain_text || "";
   const startCp = u16IndexToCp(fullText, offs.start);
   const endCp = u16IndexToCp(fullText, offs.end);
-  showModal("Add annotation", `
+  showModal(T("classic.coding.addAnnotationTitle"), `
     <blockquote style="margin:0 0 10px;padding:8px 10px;background:#FAF7FC;border-left:3px solid #801A96;border-radius:3px;font-size:12.5px">${esc(sliceCp(fullText, startCp, endCp) || "(document)")}</blockquote>
-    <div class="row"><textarea id="annotation-text" rows="4" placeholder="Write an annotation…"></textarea></div>`,
+    <div class="row"><textarea id="annotation-text" rows="4" placeholder="${T("classic.coding.annotationPlaceholder")}"></textarea></div>`,
     async () => {
       const text = $("#annotation-text").value.trim();
-      if (!text) throw new Error("Enter annotation text");
+      if (!text) throw new Error(T("classic.coding.enterAnnotation"));
       await api("/api/annotations", { method: "POST", body: {
         item_id: S.activeSource.item_id, text,
         start_x: startCp, length_x: endCp - startCp,
@@ -752,7 +753,7 @@ async function startAnnotationSelection() {
       window.getSelection().removeAllRanges();
       await openSource(S.activeSource.item_id);
       refreshProjectChrome();
-    }, "Save annotation");
+    }, T("classic.coding.saveAnnotation"));
 }
 
 function selectionOffsets(container) {
@@ -786,23 +787,23 @@ function selectionOffsets(container) {
 async function startCodeSelection() {
   const container = $("#source-text");
   const offs = selectionOffsets(container);
-  if (!offs) { toast("Select some text in the source first."); return; }
+  if (!offs) { toast(T("classic.coding.selectFirst")); return; }
   const fullText = S.activeSource.plain_text || "";
   // DOM selection returns UTF-16 indices; convert once to API code points.
   const startCp = u16IndexToCp(fullText, offs.start);
   const endCp = u16IndexToCp(fullText, offs.end);
   await loadCodes();
   const opts = S.codes.map((c) => `<option value="${c.code_id}">${esc(c.hierarchical_name || c.name)}</option>`).join("");
-  showModal("Code selection", `
-    <p class="small muted">Characters ${startCp}–${endCp}:</p>
+  showModal(T("classic.coding.codeSelectionTitle"), `
+    <p class="small muted">${T("classic.coding.characters", { start: startCp, end: endCp })}</p>
     <blockquote style="margin:0 0 10px;padding:8px 10px;background:#FAF7FC;border-left:3px solid #801A96;border-radius:3px;font-size:12.5px">${esc(sliceCp(fullText, startCp, endCp))}</blockquote>
     <div class="row"><select id="code-select">${opts}</select></div>
-    <div class="row"><input id="new-code-name" placeholder="…or create a new code"></div>`,
+    <div class="row"><input id="new-code-name" placeholder="${T("classic.coding.newCodePlaceholder")}"></div>`,
     async () => {
       let codeId = $("#new-code-name").value.trim()
         ? (await api("/api/items", { method: "POST", body: { type: "code", name: $("#new-code-name").value.trim() } })).item.id
         : $("#code-select").value;
-      if (!codeId) throw new Error("choose or create a code");
+      if (!codeId) throw new Error(T("classic.coding.chooseOrCreate"));
       await api("/api/references", { method: "POST", body: {
         code_id: codeId, source_id: S.activeSource.item_id,
         start_x: startCp, length_x: endCp - startCp,
@@ -810,7 +811,7 @@ async function startCodeSelection() {
       window.getSelection().removeAllRanges();
       await openSource(S.activeSource.item_id);
       refreshTree(); loadCodes(); refreshProjectChrome();
-    }, "Code it");
+    }, T("classic.coding.codeIt"));
 }
 
 // ---- codes ---------------------------------------------------------------
@@ -897,7 +898,7 @@ function renderCodeDetail() {
     openSource(a.dataset.source);
   }));
   $$(".ref-delete", box).forEach((btn) => btn.addEventListener("click", async () => {
-    if (!confirm("Remove this coding reference?")) return;
+    if (!confirm(T("classic.coding.removeRefConfirm"))) return;
     await api(`/api/references/${btn.dataset.ref}`, { method: "DELETE" });
     loadCodes(); openCode(data.code.id); refreshTree(); refreshProjectChrome();
   }));
@@ -1357,21 +1358,21 @@ async function loadReport() {
 // ---- modal prompts -------------------------------------------------------
 
 function promptNewItem(type, title) {
-  showModal(title, `<div class="row"><input id="new-name" placeholder="Name"></div>`, async () => {
+  showModal(title, `<div class="row"><input id="new-name" placeholder="${T("classic.common.name")}"></div>`, async () => {
     const name = $("#new-name").value.trim();
-    if (!name) throw new Error("Name is required");
+    if (!name) throw new Error(T("classic.errors.nameRequired"));
     await api("/api/items", { method: "POST", body: { type, name } });
     await refreshTree();
     await refreshProjectChrome();
     if (type === "code") loadCodes();
-  }, "Create");
+  }, T("classic.common.create"));
 }
 
 function promptImport() {
-  showModal("Import", `
-    <div class="row"><input id="imp-name" placeholder="Source name"></div>
-    <div class="row"><textarea id="imp-text" rows="7" placeholder="Paste text here…"></textarea></div>
-    <div class="row"><input id="imp-path" placeholder="…or absolute file path (.txt/.md/.docx/.pdf/.csv)"></div>`,
+  showModal(T("classic.import.title"), `
+    <div class="row"><input id="imp-name" placeholder="${T("classic.import.sourceName")}"></div>
+    <div class="row"><textarea id="imp-text" rows="7" placeholder="${T("classic.import.pastePlaceholder")}"></textarea></div>
+    <div class="row"><input id="imp-path" placeholder="${T("classic.import.pathPlaceholder")}"></div>`,
     async () => {
       const path = $("#imp-path").value.trim();
       const name = $("#imp-name").value.trim();
@@ -1379,10 +1380,10 @@ function promptImport() {
       const expectedPrivacy = S.privacyRevision ?? 0;
       if (path) await api("/api/sources", { method: "POST", body: { path, name: name || undefined, expected_privacy_revision: expectedPrivacy } });
       else if (text) await api("/api/sources", { method: "POST", body: { name: name || "Untitled source", text, expected_privacy_revision: expectedPrivacy } });
-      else throw new Error("Paste text or give a file path");
+      else throw new Error(T("classic.import.pasteOrPath"));
       await refreshTree(); await loadSources(); await refreshProjectChrome();
       switchView("sources");
-    }, "Import");
+    }, T("classic.import.button"));
 }
 
 // ---- AI review ----------------------------------------------------------
@@ -2219,7 +2220,14 @@ async function init() {
     }
   });
 
-  setStatus("Ready");
+  setStatus(T("classic.common.ready"));
 }
+
+window.addEventListener("qualix:locale", () => {
+  const left = $("#status-left");
+  if (left && left.textContent === "classic.common.ready") {
+    left.textContent = T("classic.common.ready");
+  }
+});
 
 window.addEventListener("DOMContentLoaded", init);

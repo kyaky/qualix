@@ -11,30 +11,34 @@
 
 <!-- ── Title bar (purple brand strip) ───────────────────────────────── -->
 <header class="titlebar">
-  <button class="brand" id="brand-home" title="Go to the Start page">
+  <button class="brand" id="brand-home" title="Go to the Start page" data-i18n-title="classic.titlebar.brandTitle">
     <span class="brand-mark">Q</span><span class="brand-name">Qualix</span>
   </button>
   <div class="titlebar-project">
     <span id="project-title" class="project-title">Loading…</span>
-    <span class="titlebar-chip">Local SQLite project</span>
+    <span class="titlebar-chip" data-i18n="classic.titlebar.localProject">Local SQLite project</span>
   </div>
   <div class="titlebar-right">
+    <select id="locale-select" class="locale-select" aria-label="Language">
+      <option value="en">English</option>
+      <option value="zh-CN">简体中文</option>
+    </select>
     <span id="title-stats" class="title-stats"></span>
-    <a class="titlebar-link" href="/app/" title="Open the modern workbench">New workbench ↗</a>
+    <a class="titlebar-link" href="/app/" title="Open the modern workbench" data-i18n-title="classic.titlebar.newWorkbenchTitle" data-i18n="classic.titlebar.newWorkbench">New workbench ↗</a>
   </div>
 </header>
 
 <!-- ── Ribbon (tabs + command groups) ────────────────────────────────── -->
 <div class="ribbon" id="ribbon">
   <div class="ribbon-tabs" id="ribbon-tabs" role="tablist">
-    <button class="ribbon-tab" data-ribbon="file">File</button>
-    <button class="ribbon-tab active" data-ribbon="home">Home</button>
-    <button class="ribbon-tab" data-ribbon="create">Create</button>
-    <button class="ribbon-tab" data-ribbon="import">Import</button>
-    <button class="ribbon-tab" data-ribbon="explore">Explore</button>
-    <button class="ribbon-tab" data-ribbon="analyze">Analyze</button>
-    <button class="ribbon-tab" data-ribbon="share">Share</button>
-    <button class="ribbon-tab" data-ribbon="view">View</button>
+    <button class="ribbon-tab" data-ribbon="file" data-i18n="classic.ribbon.file">File</button>
+    <button class="ribbon-tab active" data-ribbon="home" data-i18n="classic.ribbon.home">Home</button>
+    <button class="ribbon-tab" data-ribbon="create" data-i18n="classic.ribbon.create">Create</button>
+    <button class="ribbon-tab" data-ribbon="import" data-i18n="classic.ribbon.import">Import</button>
+    <button class="ribbon-tab" data-ribbon="explore" data-i18n="classic.ribbon.explore">Explore</button>
+    <button class="ribbon-tab" data-ribbon="analyze" data-i18n="classic.ribbon.analyze">Analyze</button>
+    <button class="ribbon-tab" data-ribbon="share" data-i18n="classic.ribbon.share">Share</button>
+    <button class="ribbon-tab" data-ribbon="view" data-i18n="classic.ribbon.view">View</button>
   </div>
   <div class="ribbon-panel" id="ribbon-panel"></div>
 </div>
@@ -44,11 +48,11 @@
 
   <aside class="nav-pane" id="nav-pane">
     <div class="nav-header">
-      <span class="nav-title">Navigation</span>
-      <button class="icon-btn" id="nav-collapse" title="Collapse navigation">‹</button>
+      <span class="nav-title" data-i18n="classic.nav.navigation">Navigation</span>
+      <button class="icon-btn" id="nav-collapse" title="Collapse navigation" data-i18n-title="classic.nav.collapse">‹</button>
     </div>
     <div class="nav-filter">
-      <input id="tree-filter" type="search" placeholder="Filter items…" autocomplete="off">
+      <input id="tree-filter" type="search" placeholder="Filter items…" data-i18n-placeholder="classic.nav.filterPlaceholder" autocomplete="off">
     </div>
     <div id="tree" class="tree" role="tree"></div>
     <div class="nav-footer" id="nav-footer"></div>
@@ -56,14 +60,14 @@
 
   <main class="detail-pane">
     <div class="view-tabs" id="view-tabs">
-      <button class="view-tab active" data-view="sources">Sources</button>
-      <button class="view-tab" data-view="codes">Codes</button>
-      <button class="view-tab" data-view="queries">Queries</button>
-      <button class="view-tab" data-view="framework">Framework Matrices</button>
-      <button class="view-tab" data-view="cases">Cases &amp; Classifications</button>
-      <button class="view-tab" data-view="graph">Graph</button>
-      <button class="view-tab" data-view="ai">AI Review</button>
-      <button class="view-tab" data-view="report">Report</button>
+      <button class="view-tab active" data-view="sources" data-i18n="classic.views.sources">Sources</button>
+      <button class="view-tab" data-view="codes" data-i18n="classic.views.codes">Codes</button>
+      <button class="view-tab" data-view="queries" data-i18n="classic.views.queries">Queries</button>
+      <button class="view-tab" data-view="framework" data-i18n="classic.views.framework">Framework Matrices</button>
+      <button class="view-tab" data-view="cases" data-i18n="classic.views.cases">Cases &amp; Classifications</button>
+      <button class="view-tab" data-view="graph" data-i18n="classic.views.graph">Graph</button>
+      <button class="view-tab" data-view="ai" data-i18n="classic.views.ai">AI Review</button>
+      <button class="view-tab" data-view="report" data-i18n="classic.views.report">Report</button>
       <div class="view-tab-spacer"></div>
       <span class="view-context" id="view-context"></span>
     </div>
@@ -75,51 +79,51 @@
         <div class="welcome">
           <div class="welcome-side">
             <div class="welcome-brand"><span class="brand-mark">Q</span> Qualix</div>
-            <p class="welcome-lead">To get started, create a new source, import a file, or explore your project.</p>
+            <p class="welcome-lead" data-i18n="classic.welcome.lead">To get started, create a new source, import a file, or explore your project.</p>
             <nav class="welcome-nav">
-              <button data-action="import">Open or import sources</button>
-              <button data-action="goto-queries">Run a query</button>
-              <button data-action="goto-framework">Framework matrices</button>
-              <button data-action="goto-report">Project summary</button>
+              <button data-action="import" data-i18n="classic.welcome.importSources">Open or import sources</button>
+              <button data-action="goto-queries" data-i18n="classic.welcome.runQuery">Run a query</button>
+              <button data-action="goto-framework" data-i18n="classic.welcome.framework">Framework matrices</button>
+              <button data-action="goto-report" data-i18n="classic.welcome.report">Project summary</button>
             </nav>
             <div class="welcome-side-foot">Qualix 0.1.1 · single-file SQLite</div>
           </div>
           <div class="welcome-main">
             <div class="welcome-tiles">
               <button class="tile tile-primary" data-action="new-text">
-                <span class="tile-plus">＋</span><span class="tile-label">New Source</span>
+                <span class="tile-plus">＋</span><span class="tile-label" data-i18n="classic.welcome.newSource">New Source</span>
               </button>
               <button class="tile" data-action="new-code">
-                <span class="tile-glyph">◇</span><span class="tile-label">New Code</span>
+                <span class="tile-glyph">◇</span><span class="tile-label" data-i18n="classic.welcome.newCode">New Code</span>
               </button>
               <button class="tile" data-action="new-case">
-                <span class="tile-glyph">◎</span><span class="tile-label">New Case</span>
+                <span class="tile-glyph">◎</span><span class="tile-label" data-i18n="classic.welcome.newCase">New Case</span>
               </button>
               <button class="tile" data-action="import">
-                <span class="tile-glyph">⇪</span><span class="tile-label">Import File</span>
+                <span class="tile-glyph">⇪</span><span class="tile-label" data-i18n="classic.welcome.importFile">Import File</span>
               </button>
             </div>
             <div class="welcome-cols">
               <div class="welcome-col">
-                <h3>Project</h3>
+                <h3 data-i18n="classic.welcome.project">Project</h3>
                 <div id="welcome-stats" class="welcome-stats"></div>
               </div>
               <div class="welcome-col">
-                <h3>Getting Started</h3>
+                <h3 data-i18n="classic.welcome.gettingStarted">Getting Started</h3>
                 <ol class="welcome-steps">
-                  <li><strong>Import sources</strong> — text, Markdown, DOCX, PDF, HTML or CSV/TSV.</li>
-                  <li><strong>Code</strong> — select text in a source, then use <em>Code selection…</em>.</li>
-                  <li><strong>Explore</strong> — text search, word frequency, coding and matrix queries.</li>
-                  <li><strong>Report</strong> — project summary, framework matrices and exports.</li>
+                  <li data-i18n="classic.welcome.step1">Import sources: text, Markdown, DOCX, PDF, HTML or CSV/TSV.</li>
+                  <li data-i18n="classic.welcome.step2">Code: select text in a source, then use Code selection….</li>
+                  <li data-i18n="classic.welcome.step3">Explore: text search, word frequency, coding and matrix queries.</li>
+                  <li data-i18n="classic.welcome.step4">Report: project summary, framework matrices and exports.</li>
                 </ol>
               </div>
               <div class="welcome-col">
-                <h3>Learn &amp; Connect</h3>
+                <h3 data-i18n="classic.welcome.learn">Learn &amp; Connect</h3>
                 <ul class="welcome-links">
-                  <li><strong>Share</strong> — export read-only HTML/ZIP share packages or project reports (QDPX export/import is available from the CLI: <code>export-qdpx</code> / <code>import-qdpx</code>).</li>
-                  <li><strong>Analyze</strong> — coding queries, matrices and comparison.</li>
-                  <li><strong>Search the ribbon</strong> — commands are grouped by task under each tab.</li>
-                  <li><strong>Docs</strong> — see ARCHITECTURE.md and PARITY.md in the repository.</li>
+                  <li data-i18n="classic.welcome.share">Share: export read-only HTML/ZIP share packages or project reports.</li>
+                  <li data-i18n="classic.welcome.analyze">Analyze: coding queries, matrices and comparison.</li>
+                  <li data-i18n="classic.welcome.search">Search the ribbon: commands are grouped by task under each tab.</li>
+                  <li data-i18n="classic.welcome.docs">Docs: see ARCHITECTURE.md and PARITY.md in the repository.</li>
                 </ul>
               </div>
             </div>
@@ -131,25 +135,25 @@
       <section id="view-sources" class="view active">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Sources</h2>
-            <p class="view-subtitle">Read and code your documents, transcripts and datasets.</p>
+            <h2 class="view-title" data-i18n="classic.views.sources">Sources</h2>
+            <p class="view-subtitle" data-i18n="classic.sources.subtitle">Read and code your documents, transcripts and datasets.</p>
           </div>
           <div class="row tight">
-            <button class="btn" id="src-import-btn">⇪ Import</button>
-            <button class="btn" id="src-new-text-btn">＋ New Text Source</button>
+            <button class="btn" id="src-import-btn" data-i18n="classic.sources.import">⇪ Import</button>
+            <button class="btn" id="src-new-text-btn" data-i18n="classic.sources.newText">＋ New Text Source</button>
           </div>
         </div>
         <div class="workbench">
           <div class="pane list-pane">
-            <div class="pane-head"><span>Source List</span><span class="pane-count" id="sources-count"></span></div>
+            <div class="pane-head"><span data-i18n="classic.sources.list">Source List</span><span class="pane-count" id="sources-count"></span></div>
             <div id="source-list" class="data-list"></div>
           </div>
           <div class="pane viewer-pane">
-            <div class="pane-head"><span>Detail View — Source</span></div>
+            <div class="pane-head"><span data-i18n="classic.sources.detail">Detail View - Source</span></div>
             <div id="source-viewer" class="pane-body">
               <div class="empty-state">
                 <div class="empty-glyph">▤</div>
-                <p>Select a source from the navigation tree or list to read and code it.</p>
+                <p data-i18n="classic.sources.empty">Select a source from the navigation tree or list to read and code it.</p>
               </div>
             </div>
           </div>
@@ -160,24 +164,24 @@
       <section id="view-codes" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Codes</h2>
-            <p class="view-subtitle">Themes and categories — with references, sources and coverage.</p>
+            <h2 class="view-title" data-i18n="classic.views.codes">Codes</h2>
+            <p class="view-subtitle" data-i18n="classic.codes.subtitle">Themes and categories with references, sources and coverage.</p>
           </div>
           <div class="row tight">
-            <button class="btn" id="code-new-btn">＋ New Code</button>
+            <button class="btn" id="code-new-btn" data-i18n="classic.codes.new">＋ New Code</button>
           </div>
         </div>
         <div class="workbench">
           <div class="pane list-pane">
-            <div class="pane-head"><span>Code List</span><span class="pane-count" id="codes-count"></span></div>
+            <div class="pane-head"><span data-i18n="classic.codes.list">Code List</span><span class="pane-count" id="codes-count"></span></div>
             <div id="code-list" class="data-list"></div>
           </div>
           <div class="pane viewer-pane">
-            <div class="pane-head"><span>Detail View — Code</span></div>
+            <div class="pane-head"><span data-i18n="classic.codes.detail">Detail View - Code</span></div>
             <div id="code-detail" class="pane-body">
               <div class="empty-state">
                 <div class="empty-glyph">◇</div>
-                <p>Select a code to see its references.</p>
+                <p data-i18n="classic.codes.empty">Select a code to see its references.</p>
               </div>
             </div>
           </div>
@@ -188,40 +192,40 @@
       <section id="view-queries" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Queries</h2>
-            <p class="view-subtitle">Search text, count words, combine coding and build matrices.</p>
+            <h2 class="view-title" data-i18n="classic.views.queries">Queries</h2>
+            <p class="view-subtitle" data-i18n="classic.queries.subtitle">Search text, count words, combine coding and build matrices.</p>
           </div>
         </div>
         <div class="query-grid">
           <div class="card query-card">
-            <h3 class="card-title">Text Search</h3>
+            <h3 class="card-title" data-i18n="classic.queries.searchTitle">Text Search</h3>
             <div class="row">
-              <input id="ts-q" placeholder="Search terms…" class="grow">
+              <input id="ts-q" placeholder="Search terms…" data-i18n-placeholder="classic.queries.searchPlaceholder" class="grow">
               <select id="ts-mode">
-                <option value="phrase">exact phrase</option>
-                <option value="all" selected>all of these words</option>
-                <option value="any">any of these words</option>
-                <option value="boolean">boolean (AND / OR / NOT, &quot;phrases&quot;)</option>
+                <option value="phrase" data-i18n="classic.queries.modePhrase">exact phrase</option>
+                <option value="all" selected data-i18n="classic.queries.modeAll">all of these words</option>
+                <option value="any" data-i18n="classic.queries.modeAny">any of these words</option>
+                <option value="boolean" data-i18n="classic.queries.modeBoolean">boolean (AND / OR / NOT, &quot;phrases&quot;)</option>
               </select>
-              <button id="ts-run" class="btn primary">Search</button>
+              <button id="ts-run" class="btn primary" data-i18n="classic.queries.search">Search</button>
             </div>
             <div class="row small options-row">
-              <label><input type="checkbox" id="ts-case"> Match case</label>
-              <label><input type="checkbox" id="ts-whole" checked> Whole words</label>
-              <label><input type="checkbox" id="ts-wild"> Wildcards (* ?)</label>
+              <label><input type="checkbox" id="ts-case"> <span data-i18n="classic.queries.matchCase">Match case</span></label>
+              <label><input type="checkbox" id="ts-whole" checked> <span data-i18n="classic.queries.wholeWords">Whole words</span></label>
+              <label><input type="checkbox" id="ts-wild"> <span data-i18n="classic.queries.wildcards">Wildcards (* ?)</span></label>
             </div>
             <div class="row small saved-search-row">
-              <input id="ts-saved-name" placeholder="Saved search name (optional)">
-              <button id="ts-save" class="btn small">Save search</button>
-              <select id="ts-saved"><option value="">Saved searches…</option></select>
-              <button id="ts-saved-run" class="btn small">Run saved</button>
-              <button id="ts-saved-del" class="btn small">Delete</button>
+              <input id="ts-saved-name" placeholder="Saved search name (optional)" data-i18n-placeholder="classic.queries.savedName">
+              <button id="ts-save" class="btn small" data-i18n="classic.queries.saveSearch">Save search</button>
+              <select id="ts-saved"><option value="" data-i18n="classic.queries.savedSearches">Saved searches…</option></select>
+              <button id="ts-saved-run" class="btn small" data-i18n="classic.queries.runSaved">Run saved</button>
+              <button id="ts-saved-del" class="btn small" data-i18n="classic.queries.delete">Delete</button>
             </div>
             <div id="ts-results" class="results"></div>
           </div>
 
           <div class="card query-card">
-            <h3 class="card-title">Word Frequency</h3>
+            <h3 class="card-title" data-i18n="classic.queries.wordFrequency">Word Frequency</h3>
             <div class="row small options-row">
               <label><input type="checkbox" id="wf-stop" checked> Use stop words</label>
               <label>Min length <input id="wf-minlen" type="number" min="1" value="2" class="num-input"></label>
@@ -231,7 +235,7 @@
           </div>
 
           <div class="card query-card">
-            <h3 class="card-title">Coding Query</h3>
+            <h3 class="card-title" data-i18n="classic.queries.codingQuery">Coding Query</h3>
             <div class="row">
               <select id="cq-op">
                 <option value="AND">AND — coded at all</option>
@@ -248,7 +252,7 @@
           </div>
 
           <div class="card query-card">
-            <h3 class="card-title">Matrix Coding</h3>
+            <h3 class="card-title" data-i18n="classic.queries.matrixCoding">Matrix Coding</h3>
             <div class="row">
               <select id="mx-count">
                 <option value="references">coding references</option>
@@ -268,8 +272,8 @@
       <section id="view-framework" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Framework Matrices</h2>
-            <p class="view-subtitle">Rows × columns of sources and codes, with a summary in every cell.</p>
+            <h2 class="view-title" data-i18n="classic.views.framework">Framework Matrices</h2>
+            <p class="view-subtitle" data-i18n="classic.framework.subtitle">Rows and columns of sources and codes, with a summary in every cell.</p>
           </div>
         </div>
         <div class="card">
@@ -286,18 +290,18 @@
       <section id="view-cases" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Cases &amp; Classifications</h2>
-            <p class="view-subtitle">Participants, sites and attributes (age, role, …).</p>
+            <h2 class="view-title" data-i18n="classic.views.cases">Cases &amp; Classifications</h2>
+            <p class="view-subtitle" data-i18n="classic.cases.subtitle">Participants, sites and attributes (age, role, etc.).</p>
           </div>
         </div>
         <div class="query-grid">
           <div class="card">
-            <h3 class="card-title">Cases</h3>
+            <h3 class="card-title" data-i18n="classic.cases.title">Cases</h3>
             <div class="row"><input id="case-name" placeholder="New case name" class="grow"><button id="case-create" class="btn primary">Create</button></div>
             <div id="case-list" class="results"></div>
           </div>
           <div class="card">
-            <h3 class="card-title">Classifications</h3>
+            <h3 class="card-title" data-i18n="classic.cases.classifications">Classifications</h3>
             <div class="row">
               <input id="cls-name" placeholder="Classification name" class="grow">
               <input id="cls-attrs" placeholder="Attributes (comma separated)" class="grow">
@@ -312,8 +316,8 @@
       <section id="view-graph" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Co-occurrence Graph</h2>
-            <p class="view-subtitle">Codes linked when they share sources; node size = references.</p>
+            <h2 class="view-title" data-i18n="classic.graph.title">Co-occurrence Graph</h2>
+            <p class="view-subtitle" data-i18n="classic.graph.subtitle">Codes linked when they share sources; node size = references.</p>
           </div>
           <div class="row tight"><button id="graph-run" class="btn">↻ Update graph</button></div>
         </div>
@@ -327,8 +331,8 @@
       <section id="view-ai" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">AI Review</h2>
-            <p class="view-subtitle">Review grounded AI suggestions before they become coding. Nothing is applied without your confirmation.</p>
+            <h2 class="view-title" data-i18n="classic.views.ai">AI Review</h2>
+            <p class="view-subtitle" data-i18n="classic.ai.subtitle">Review grounded AI suggestions before they become coding. Nothing is applied without your confirmation.</p>
           </div>
           <div class="row tight">
             <label class="ai-filter-field"><input type="checkbox" id="ai-coder-visible" checked> Show AI coder in coding lists</label>
@@ -412,8 +416,8 @@
       <section id="view-report" class="view">
         <div class="view-toolbar">
           <div>
-            <h2 class="view-title">Project Summary Report</h2>
-            <p class="view-subtitle">Counts, codes and references — the classic project overview.</p>
+            <h2 class="view-title" data-i18n="classic.report.title">Project Summary Report</h2>
+            <p class="view-subtitle" data-i18n="classic.report.subtitle">Counts, codes and references: the classic project overview.</p>
           </div>
           <div class="row tight">
             <select id="report-format" aria-label="Export format">
@@ -440,7 +444,7 @@
 </div>
 
 <footer class="statusbar">
-  <span id="status-left">Ready</span>
+  <span id="status-left" data-i18n="classic.common.ready">Ready</span>
   <span id="status-center"></span>
   <span id="status-right">Qualix 0.1.1 · local SQLite</span>
 </footer>
@@ -450,7 +454,7 @@
     <h3 id="modal-title"></h3>
     <div id="modal-body"></div>
     <div class="modal-actions">
-      <button id="modal-cancel" class="btn">Cancel</button>
+      <button id="modal-cancel" class="btn" data-i18n="classic.common.cancel">Cancel</button>
       <button id="modal-ok" class="btn primary">OK</button>
     </div>
   </div>
@@ -458,6 +462,7 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js?v=0.2.6"></script>
 </body>
 </html>

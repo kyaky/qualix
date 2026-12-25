@@ -38,6 +38,7 @@ import PromptChatPanel from "./PromptChatPanel";
 import PrivacyPanel from "./PrivacyPanel";
 import DatasetPanel, { type DatasetGridViewState } from "./DatasetPanel";
 import SurveyImportWizard from "./SurveyImportWizard";
+import { useI18n, type MessageKey } from "./i18n";
 import { Modal, ConfirmDialog, PromptDialog } from "./components/Modal";
 import { visibleModalOpen } from "./modalOpen";
 import {
@@ -348,12 +349,15 @@ function stripPhraseQuotes(value: string, mode: string): string {
     : raw;
 }
 
-const TAB_LABELS: Record<Tab, string> = {
-  overview: "Overview", cases: "Cases", frameworks: "Frameworks",
-  compare: "Compare", reports: "Reports", explore: "Explore", qdpx: "QDPX",
-  sources: "Sources", coding: "Coding", codes: "Codes", memos: "Memos",
-  search: "Search", logbook: "Logbook", prompts: "Prompts & chat",
-  ai: "AI & autonomy", privacy: "Privacy", audit: "Audit",
+const TAB_KEYS: Record<Tab, MessageKey> = {
+  overview: "app.nav.overview", cases: "app.nav.cases",
+  frameworks: "app.nav.frameworks", compare: "app.nav.compare",
+  reports: "app.nav.reports", explore: "app.nav.explore",
+  qdpx: "app.nav.qdpx", sources: "app.nav.sources",
+  coding: "app.nav.coding", codes: "app.nav.codes",
+  memos: "app.nav.memos", search: "app.nav.search",
+  logbook: "app.nav.logbook", prompts: "app.nav.prompts",
+  ai: "app.nav.ai", privacy: "app.nav.privacy", audit: "app.nav.audit",
 };
 
 function prefersReducedMotion(): boolean {
@@ -367,6 +371,9 @@ function anyModalOpen(): boolean {
 }
 
 export default function App() {
+  const { t, locale, setLocale, supportedLocales } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [project, setProject] = useState<ProjectResponse | null>(null);
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [codes, setCodes] = useState<CodeRow[]>([]);
@@ -652,8 +659,7 @@ export default function App() {
         // Quarantine rather than risk mixing generations after exhausting
         // bounded retries.
         invalidatePrivacyRequests(true);
-        throw new Error(
-          "Project privacy data changed repeatedly during refresh; retry.");
+        throw new Error(tRef.current("errors.privacyRefreshRepeat"));
       }
       attempts += 1;
       auditToken = ++auditSeqRef.current;
@@ -663,7 +669,7 @@ export default function App() {
     if ((p.privacy_revision ?? 0) < privacyWatermarkRef.current) {
       // Another overlapping refresh observed a newer privacy generation after
       // this batch started; reject the stale parent lists.
-      throw new Error("Project privacy data changed during refresh; retry.");
+      throw new Error(tRef.current("errors.privacyRefreshChanged"));
     }
     const [s, c, m, a, ast, cdr] = lists;
     const validIds = new Set<string>([
@@ -755,7 +761,7 @@ export default function App() {
     }
     if (prevTabRef.current === tab) return;
     prevTabRef.current = tab;
-    announce(`Switched to ${TAB_LABELS[tab] || tab}.`, true);
+    announce(t("app.switchedTo", { tab: t(TAB_KEYS[tab] || "app.nav.overview") }), true);
     // An async source open may switch tabs after the user opened a modal
     // (e.g. Add Source): never steal focus out of an open dialog.
     if (anyModalOpen()) return;
@@ -763,7 +769,7 @@ export default function App() {
       if (!anyModalOpen()) mainRef.current?.focus();
     });
     return () => window.cancelAnimationFrame(id);
-  }, [tab, announce]);
+  }, [tab, announce, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1217,9 +1223,9 @@ export default function App() {
       return;
     }
     setConfirmDialog({
-      title: "Discard source draft?",
-      message: "You have unsaved source content in this dialog. Discard the draft and close it?",
-      confirmLabel: "Discard draft",
+      title: t("addSource.discardTitle"),
+      message: t("addSource.discardBody"),
+      confirmLabel: t("addSource.discardConfirm"),
       danger: true,
       ignoreBusy: true,
       onConfirm: () => {
@@ -1293,36 +1299,36 @@ export default function App() {
         const parts = Object.entries(res.pii_scan.counts || {})
           .filter(([, n]) => n > 0)
           .map(([k, n]) => `${k}: ${n}`);
-        setNotice(
-          `Source added. Possible personal data found (${parts.join(", ") || "matches"}) — review in Privacy.`,
-        );
+        setNotice(t("notices.sourceAddedReview", {
+          parts: parts.join(", ") || t("notices.matches"),
+        }));
       } else {
-        setNotice("Source added — select text in the document to start coding.");
+        setNotice(t("notices.sourceAdded"));
       }
     }, undefined);
 
   const requireFreshSelection = (): NonNullable<typeof selection> => {
     const full = activeSource?.source.plain_text || "";
-    if (!selection) throw new Error("Highlight some text in the document first.");
+    if (!selection) throw new Error(t("errors.selectFirst"));
     if (pendingDetailRef.current > 0 || projectRefreshRef.current > 0) {
-      throw new Error("The source is still refreshing — wait for it to finish before coding.");
+      throw new Error(t("errors.codingNotReady"));
     }
     if (detailStaleRef.current) {
-      throw new Error("The source could not be refreshed — reload the source before coding.");
+      throw new Error(t("errors.codingRefresh"));
     }
     if (selection.end > cpLength(full)
         || sliceCp(full, selection.start, selection.end) !== selection.text) {
       clearSelection();
-      throw new Error("The source text changed — highlight the passage again.");
+      throw new Error(t("errors.codingChanged"));
     }
     return selection;
   };
 
   const codeSelection = () =>
     run(async () => {
-      if (!activeSource) throw new Error("Open a source first.");
+      if (!activeSource) throw new Error(t("errors.openSourceFirst"));
       requireFreshSelection();
-      if (!selection) throw new Error("Highlight some text in the document first.");
+      if (!selection) throw new Error(t("errors.highlightFirst"));
       const startRev = Math.max(
         project?.privacy_revision ?? 0,
         observedPrivacyRevision,
@@ -1353,7 +1359,7 @@ export default function App() {
           throw e;
         }
       } else {
-        if (!codeChoice) throw new Error("Choose a code from the list or type a new code name.");
+        if (!codeChoice) throw new Error(t("errors.chooseCode"));
         try {
           await apiV1.createReference({
             code_id: codeChoice,
@@ -1382,8 +1388,8 @@ export default function App() {
     run(async () => {
       if (!activeSource) return;
       requireFreshSelection();
-      if (!selection) throw new Error("Highlight the passage you want to annotate first.");
-      if (!annotationText.trim()) throw new Error("Enter annotation text first.");
+      if (!selection) throw new Error(t("errors.highlightAnnotate"));
+      if (!annotationText.trim()) throw new Error(t("errors.enterAnnotation"));
       const submittedAnnotation = annotationText.trim();
       await apiV1.createAnnotation({
         item_id: activeSource.source.item_id,
@@ -1407,7 +1413,7 @@ export default function App() {
 
   const createCode = () =>
     run(async () => {
-      if (!newCodeName.trim()) throw new Error("Enter a name for the new code.");
+      if (!newCodeName.trim()) throw new Error(t("errors.enterCodeName"));
       await apiV1.createCode(newCodeName.trim(), newCodeParent || null, {
         expected_privacy_revision: effectivePrivacyRevision,
       });
@@ -1463,7 +1469,7 @@ export default function App() {
   const saveCodeEdit = () =>
     run(async () => {
       if (!codeEditId) return;
-      if (!codeEditForm.name.trim()) throw new Error("Code name is required.");
+      if (!codeEditForm.name.trim()) throw new Error(t("errors.codeNameRequired"));
       await apiV1.updateCode(codeEditId, {
         name: codeEditForm.name.trim(),
         description: codeEditForm.description,
@@ -1489,7 +1495,7 @@ export default function App() {
   const previewCodeMerge = () =>
     run(async () => {
       if (!codeMerge) return;
-      if (!codeMerge.targetId) throw new Error("Choose a target code to merge into.");
+      if (!codeMerge.targetId) throw new Error(t("errors.chooseTargetCode"));
       const preview = await apiV1.codebookDeletePreview({
         code_id: codeMerge.sourceId,
         strategy: "promote_children",
@@ -1501,8 +1507,8 @@ export default function App() {
 
   const confirmCodeMerge = () =>
     run(async () => {
-      if (!codeMerge?.preview) throw new Error("Preview the merge before confirming.");
-      if (!codeMerge.preview.can_delete) throw new Error("Merge is blocked; resolve blockers first.");
+      if (!codeMerge?.preview) throw new Error(t("errors.previewMerge"));
+      if (!codeMerge.preview.can_delete) throw new Error(t("errors.mergeBlocked"));
       await apiV1.deleteCode(codeMerge.sourceId, {
         strategy: "promote_children",
         reassign_to: codeMerge.targetId,
@@ -1524,8 +1530,8 @@ export default function App() {
 
   const renameSource = (id: string, current: string) => {
     setPromptDialog({
-      title: "Rename source",
-      label: "Source name",
+      title: t("source.renameTitle"),
+      label: t("source.renameLabel"),
       initialValue: current,
       onSubmit: (value) => {
         setPromptDialog(null);
@@ -1567,7 +1573,7 @@ export default function App() {
     run(async () => {
       const submittedName = memoName.trim();
       const submittedText = memoText;
-      if (!submittedName) throw new Error("Enter a memo name.");
+      if (!submittedName) throw new Error(t("errors.enterMemoName"));
       await apiV1.createMemo(submittedName, submittedText, {
         expected_privacy_revision: effectivePrivacyRevision,
       });
@@ -1583,7 +1589,7 @@ export default function App() {
   const runSearch = () =>
     run(async () => {
       const raw = searchQuery.trim();
-      if (!raw) throw new Error("Enter a search term or phrase.");
+      if (!raw) throw new Error(t("errors.enterSearchTerm"));
       const q = stripPhraseQuotes(raw, searchMode);
       const seq = ++searchSeqRef.current;
       const restrictions = searchRestrictions;
@@ -1622,7 +1628,7 @@ export default function App() {
   const saveCurrentSearch = () =>
     void run(async () => {
       const raw = searchQuery.trim();
-      if (!raw) throw new Error("Enter a search term before saving.");
+      if (!raw) throw new Error(t("errors.enterSearchSave"));
       const q = stripPhraseQuotes(raw, searchMode);
       const name = (savedName.trim() || q.slice(0, 80)).slice(0, 200);
       const criteria: Record<string, unknown> = {
@@ -1697,7 +1703,9 @@ export default function App() {
           source_count: payload.source_count ?? 0,
         });
       }
-      setNotice(`Ran saved ${fresh.query_type.replace("_", " ")}: ${res.total} result${res.total === 1 ? "" : "s"}.`);
+      setNotice(t("notices.ranSaved", {
+        type: fresh.query_type.replace("_", " "), count: res.total,
+      }));
     });
 
   const deleteSavedQuery = (q: SavedQueryRow) =>
@@ -1712,10 +1720,10 @@ export default function App() {
       let res: { undone?: boolean; redone?: boolean; command_type?: string };
       if (kind === "undo") {
         res = await apiV1.undo();
-        if (!res.undone) throw new Error("Nothing to undo.");
+        if (!res.undone) throw new Error(t("errors.nothingUndo"));
       } else {
         res = await apiV1.redo();
-        if (!res.redone) throw new Error("Nothing to redo.");
+        if (!res.redone) throw new Error(t("errors.nothingRedo"));
       }
       await fetchProject();
       if (tab === "search") void refreshSavedQueries();
@@ -1730,7 +1738,9 @@ export default function App() {
           setSearchFocus(null);
         }
       }
-      setNotice(`${kind === "undo" ? "Undid" : "Redid"} ${res.command_type || "last action"}.`);
+      setNotice(t(kind === "undo" ? "notices.undid" : "notices.redid", {
+        command: res.command_type || t("notices.lastAction"),
+      }));
     });
 
   const loadAudit = (filters = auditFilters) =>
@@ -1801,23 +1811,23 @@ export default function App() {
   const memoId = (m: MemoRow) => m.id ?? m.item_id ?? "";
 
   const nav: Array<{ id: Tab; icon: IconName; label: string; badge?: number }> = [
-    { id: "overview", icon: "home", label: "Overview" },
-    { id: "cases", icon: "file", label: "Cases", badge: counts.cases ?? 0 },
-    { id: "frameworks", icon: "code", label: "Frameworks" },
-    { id: "sources", icon: "book", label: "Sources", badge: sourceCount },
-    { id: "coding", icon: "pen", label: "Coding" },
-    { id: "codes", icon: "tag", label: "Codes", badge: codeCount },
-    { id: "memos", icon: "note", label: "Memos", badge: memoCount },
-    { id: "compare", icon: "search", label: "Compare" },
-    { id: "reports", icon: "export", label: "Reports" },
-    { id: "explore", icon: "spark", label: "Explore" },
-    { id: "qdpx", icon: "export", label: "QDPX" },
-    { id: "search", icon: "search", label: "Search" },
-    { id: "logbook", icon: "note", label: "Logbook" },
-    { id: "prompts", icon: "spark", label: "Prompts & chat" },
-    { id: "ai", icon: "pen", label: "AI & autonomy" },
-    { id: "privacy", icon: "shield", label: "Privacy" },
-    { id: "audit", icon: "history", label: "Audit" },
+    { id: "overview", icon: "home", label: t("app.nav.overview") },
+    { id: "cases", icon: "file", label: t("app.nav.cases"), badge: counts.cases ?? 0 },
+    { id: "frameworks", icon: "code", label: t("app.nav.frameworks") },
+    { id: "sources", icon: "book", label: t("app.nav.sources"), badge: sourceCount },
+    { id: "coding", icon: "pen", label: t("app.nav.coding") },
+    { id: "codes", icon: "tag", label: t("app.nav.codes"), badge: codeCount },
+    { id: "memos", icon: "note", label: t("app.nav.memos"), badge: memoCount },
+    { id: "compare", icon: "search", label: t("app.nav.compare") },
+    { id: "reports", icon: "export", label: t("app.nav.reports") },
+    { id: "explore", icon: "spark", label: t("app.nav.explore") },
+    { id: "qdpx", icon: "export", label: t("app.nav.qdpx") },
+    { id: "search", icon: "search", label: t("app.nav.search") },
+    { id: "logbook", icon: "note", label: t("app.nav.logbook") },
+    { id: "prompts", icon: "spark", label: t("app.nav.prompts") },
+    { id: "ai", icon: "pen", label: t("app.nav.ai") },
+    { id: "privacy", icon: "shield", label: t("app.nav.privacy") },
+    { id: "audit", icon: "history", label: t("app.nav.audit") },
   ];
 
   return (
@@ -1852,10 +1862,10 @@ export default function App() {
           <span className="brand-mark">Q</span>
           <div>
             <strong>Qualix</strong>
-            <span className="brand-sub">qualitative workbench</span>
+            <span className="brand-sub">{t("app.brandSubtitle")}</span>
           </div>
         </div>
-        <nav className="nav" aria-label="Main navigation">
+        <nav className="nav" aria-label={t("app.nav.aria")}>
           {nav.map((item) => (
             <button
               key={item.id}
@@ -1872,16 +1882,33 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
+          <label className="sidebar-locale">
+            <span>{t("app.language")}</span>
+            <select
+              aria-label={t("app.language")}
+              value={locale}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (next === "en" || next === "zh-CN") setLocale(next);
+              }}
+            >
+              {supportedLocales.map((code) => (
+                <option key={code} value={code}>
+                  {code === "zh-CN" ? t("app.language.zhCN") : t("app.language.en")}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="privacy-note">
             <Icon name="check" size={14} />
-            <span>Local SQLite · private</span>
+            <span>{t("app.privacyNote")}</span>
           </div>
           <button className="sidebar-export" onClick={() => setExportOpen(true)} disabled={busy}>
             <Icon name="export" size={16} />
-            Export project
+            {t("app.exportProject")}
           </button>
-          <a className="sidebar-link" href="/" title="Open the classic workspace (Queries, Matrices, Cases, Framework, Graph, Reports)">
-            Classic workspace ↗
+          <a className="sidebar-link" href="/" title={t("app.classicWorkspaceTitle")}>
+            {t("app.classicWorkspace")}
           </a>
         </div>
       </aside>
@@ -1889,24 +1916,24 @@ export default function App() {
       <div className="main">
         <header className="topbar">
           <div className="title-block">
-            <h1>{project ? project.project.title : "Loading project…"}</h1>
+            <h1>{project ? project.project.title : t("app.loadingProject")}</h1>
             <span className="subtitle">
-              {project?.project.description || "Local qualitative data analysis workspace"}
+              {project?.project.description || t("app.defaultDescription")}
             </span>
           </div>
           <div className="top-actions">
-            <button className="btn ghost" disabled={busy} onClick={() => void refresh()} title="Reload project data">
-              Refresh
+            <button className="btn ghost" disabled={busy} onClick={() => void refresh()} title={t("app.refreshTitle")}>
+              {t("app.refresh")}
             </button>
             <span className="divider" />
-            <button className="btn ghost" disabled={busy || (audit?.stack.undo ?? 0) === 0} onClick={() => void undoRedo("undo")} title="Undo last change">
-              <Icon name="undo" size={16} /> Undo
+            <button className="btn ghost" disabled={busy || (audit?.stack.undo ?? 0) === 0} onClick={() => void undoRedo("undo")} title={t("app.undoTitle")}>
+              <Icon name="undo" size={16} /> {t("app.undo")}
             </button>
-            <button className="btn ghost" disabled={busy || (audit?.stack.redo ?? 0) === 0} onClick={() => void undoRedo("redo")} title="Redo last change">
-              <Icon name="redo" size={16} /> Redo
+            <button className="btn ghost" disabled={busy || (audit?.stack.redo ?? 0) === 0} onClick={() => void undoRedo("redo")} title={t("app.redoTitle")}>
+              <Icon name="redo" size={16} /> {t("app.redo")}
             </button>
             <button className="btn primary" disabled={busy} onClick={() => setExportOpen(true)}>
-              <Icon name="export" size={16} /> Export
+              <Icon name="export" size={16} /> {t("app.export")}
             </button>
           </div>
         </header>
@@ -2010,16 +2037,16 @@ export default function App() {
             </div>
           )}
           {loading && !project ? (
-            <div className="loading">Loading project…</div>
+            <div className="loading">{t("app.loadingProject")}</div>
           ) : !project ? (
             <div className="page">
               <div className="card">
                 <EmptyState
                   icon="book"
-                  title="Could not open this project"
-                  action={<button className="btn primary" onClick={() => void refresh()}>Retry</button>}
+                  title={t("app.openErrorTitle")}
+                  action={<button className="btn primary" onClick={() => void refresh()}>{t("app.retry")}</button>}
                 >
-                  The local engine did not respond. Check that the project file is accessible, then retry.
+                  {t("app.openErrorBody")}
                 </EmptyState>
               </div>
             </div>
@@ -2027,37 +2054,39 @@ export default function App() {
             <div className="page overview">
               <div className="page-head">
                 <div>
-                  <h2>Welcome to {project?.project.title || "your project"}</h2>
+                  <h2>{t("overview.welcome", { title: project?.project.title || t("overview.welcomeFallback") })}</h2>
                   <p className="muted">
-                    A guided workspace for your qualitative analysis. Add source material, build a codebook,
-                    then highlight passages to code them.
+                    {t("overview.intro")}
                   </p>
                 </div>
                 <button className="btn primary" onClick={openAddSource}>
-                  <Icon name="plus" size={16} /> Add source
+                  <Icon name="plus" size={16} /> {t("overview.addSource")}
                 </button>
               </div>
 
               <div className="stat-grid">
                 <div className="stat-card">
-                  <span className="stat-label">Sources</span>
+                  <span className="stat-label">{t("overview.stat.sources")}</span>
                   <strong>{sourceCount}</strong>
-                  <small>{codedSources} coded · {counts.sources_by_format ? Object.keys(counts.sources_by_format).length : 0} formats</small>
+                  <small>{t("overview.stat.codedFormats", {
+                    coded: codedSources,
+                    formats: counts.sources_by_format ? Object.keys(counts.sources_by_format).length : 0,
+                  })}</small>
                 </div>
                 <div className="stat-card">
-                  <span className="stat-label">Codes</span>
+                  <span className="stat-label">{t("overview.stat.codes")}</span>
                   <strong>{codeCount}</strong>
-                  <small>in your codebook</small>
+                  <small>{t("overview.stat.inCodebook")}</small>
                 </div>
                 <div className="stat-card">
-                  <span className="stat-label">Coding references</span>
+                  <span className="stat-label">{t("overview.stat.references")}</span>
                   <strong>{referenceCount}</strong>
-                  <small>passages coded</small>
+                  <small>{t("overview.stat.passages")}</small>
                 </div>
                 <div className="stat-card">
-                  <span className="stat-label">Memos</span>
+                  <span className="stat-label">{t("overview.stat.memos")}</span>
                   <strong>{memoCount}</strong>
-                  <small>analytic notes</small>
+                  <small>{t("overview.stat.notes")}</small>
                 </div>
               </div>
 
@@ -2065,34 +2094,34 @@ export default function App() {
                 <div className="card guide-card">
                   <span className="step-num">1</span>
                   <div>
-                    <h3>Add source material</h3>
-                    <p>Paste interview text, field notes or import a local file path. Sources appear in the Sources workspace.</p>
+                    <h3>{t("overview.guide1.title")}</h3>
+                    <p>{t("overview.guide1.body")}</p>
                     <button className="btn subtle" onClick={openAddSource}>
-                      <Icon name="plus" size={15} /> Add a source
+                      <Icon name="plus" size={15} /> {t("overview.guide1.action")}
                     </button>
                   </div>
                 </div>
                 <div className="card guide-card">
                   <span className="step-num">2</span>
                   <div>
-                    <h3>Create your codebook</h3>
-                    <p>Add codes and optional parent categories. You can also create a new code while coding a passage.</p>
+                    <h3>{t("overview.guide2.title")}</h3>
+                    <p>{t("overview.guide2.body")}</p>
                     <button className="btn subtle" onClick={() => setTab("codes")}>
-                      Open codes <Icon name="arrow" size={14} />
+                      {t("overview.guide2.action")} <Icon name="arrow" size={14} />
                     </button>
                   </div>
                 </div>
                 <div className="card guide-card">
                   <span className="step-num">3</span>
                   <div>
-                    <h3>Code passages</h3>
-                    <p>Open a source, highlight text with your mouse, choose a code, then click “Code selection”.</p>
+                    <h3>{t("overview.guide3.title")}</h3>
+                    <p>{t("overview.guide3.body")}</p>
                     {sources.length > 0 ? (
                       <button className="btn subtle" onClick={() => void openSource(sources[0].item_id)}>
-                        Open first source <Icon name="arrow" size={14} />
+                        {t("overview.guide3.openFirst")} <Icon name="arrow" size={14} />
                       </button>
                     ) : (
-                      <button className="btn subtle" disabled>Open a source first</button>
+                      <button className="btn subtle" disabled>{t("overview.guide3.openDisabled")}</button>
                     )}
                   </div>
                 </div>
@@ -2102,20 +2131,20 @@ export default function App() {
                 <section className="card">
                   <div className="card-head">
                     <div>
-                      <h3>Recent sources</h3>
-                      <p className="muted small">Jump back into your data.</p>
+                      <h3>{t("overview.recent.title")}</h3>
+                      <p className="muted small">{t("overview.recent.subtitle")}</p>
                     </div>
                     {sources.length > 0 && (
-                      <button className="link-btn" onClick={() => setTab("sources")}>View all</button>
+                      <button className="link-btn" onClick={() => setTab("sources")}>{t("overview.recent.viewAll")}</button>
                     )}
                   </div>
                   {sources.length === 0 ? (
                     <EmptyState
                       icon="book"
-                      title="No sources yet"
-                      action={<button className="btn primary" onClick={openAddSource}><Icon name="plus" size={15} /> Add your first source</button>}
+                      title={t("overview.recent.emptyTitle")}
+                      action={<button className="btn primary" onClick={openAddSource}><Icon name="plus" size={15} /> {t("overview.recent.emptyAction")}</button>}
                     >
-                      Start with an interview transcript, field note, policy document or any plain text.
+                      {t("overview.recent.emptyBody")}
                     </EmptyState>
                   ) : (
                     <div className="recent-list">
@@ -2124,7 +2153,7 @@ export default function App() {
                           <span className="file-badge"><Icon name="file" size={16} /></span>
                           <span className="recent-meta">
                             <strong>{s.name}</strong>
-                            <small>{s.hierarchical_name || "Source"} · {s.word_count} words</small>
+                            <small>{s.hierarchical_name || t("overview.recent.sourceFallback")} · {t("overview.recent.words", { count: s.word_count })}</small>
                           </span>
                           <Icon name="arrow" size={15} />
                         </button>
@@ -2136,23 +2165,26 @@ export default function App() {
                 <section className="card">
                   <div className="card-head">
                     <div>
-                      <h3>Export when ready</h3>
-                      <p className="muted small">Share findings or continue analysis elsewhere.</p>
+                      <h3>{t("overview.export.title")}</h3>
+                      <p className="muted small">{t("overview.export.subtitle")}</p>
                     </div>
                   </div>
                   <div className="export-preview">
                     <div className="export-preview-icon"><Icon name="export" size={22} /></div>
                     <div>
-                      <strong>Report &amp; evidence pack</strong>
-                      <p className="muted small">Excel workbook, Word/HTML report, CSV extracts, Markdown summary or GraphML network.</p>
+                      <strong>{t("overview.export.cardTitle")}</strong>
+                      <p className="muted small">{t("overview.export.cardBody")}</p>
                     </div>
                   </div>
                   <button className="btn primary full" onClick={() => setExportOpen(true)}>
-                    <Icon name="export" size={15} /> Open export options
+                    <Icon name="export" size={15} /> {t("overview.export.action")}
                   </button>
                   {audit && (
                     <p className="muted small audit-hint">
-                      Last audit event: {latestAuditEvent?.event_type || "none"} · Undo {audit.stack.undo} / Redo {audit.stack.redo}
+                      {t("overview.auditHint", {
+                        event: latestAuditEvent?.event_type || t("overview.auditNone"),
+                        undo: audit.stack.undo, redo: audit.stack.redo,
+                      })}
                     </p>
                   )}
                 </section>
@@ -2164,23 +2196,23 @@ export default function App() {
               <aside className="source-list-pane">
                 <div className="pane-head">
                   <div>
-                    <h2>Sources</h2>
-                    <span className="muted small">{sourceCount} in project</span>
+                    <h2>{t("source.title")}</h2>
+                    <span className="muted small">{t("source.inProject", { count: sourceCount })}</span>
                   </div>
                   <span className="pane-head-actions">
-                    <button className="btn subtle compact" onClick={() => setSurveyOpen(true)} title="Import survey responses">
-                      Import survey
+                    <button className="btn subtle compact" onClick={() => setSurveyOpen(true)} title={t("source.importSurveyTitle")}>
+                      {t("source.importSurvey")}
                     </button>
-                    <button className="btn primary compact" onClick={openAddSource} title="Add a source">
-                      <Icon name="plus" size={15} /> Add
+                    <button className="btn primary compact" onClick={openAddSource} title={t("source.addTitle")}>
+                      <Icon name="plus" size={15} /> {t("source.add")}
                     </button>
                   </span>
                 </div>
                 <div className="search-box">
                   <Icon name="search" size={15} />
                   <input
-                    aria-label="Filter sources"
-                    placeholder="Filter sources…"
+                    aria-label={t("source.filterAria")}
+                    placeholder={t("source.filterPlaceholder")}
                     value={sourceQuery}
                     onChange={(e) => setSourceQuery(e.target.value)}
                   />
@@ -2188,7 +2220,7 @@ export default function App() {
                 <div className="source-rows">
                   {filteredSources.length === 0 && (
                     <p className="muted small pad">
-                      {sources.length === 0 ? "No sources yet. Click Add to create one." : "No sources match this filter."}
+                      {sources.length === 0 ? t("source.empty") : t("source.noMatch")}
                     </p>
                   )}
                   {filteredSources.map((s) => (
@@ -2200,7 +2232,7 @@ export default function App() {
                       <span className="source-row-icon"><Icon name="file" size={16} /></span>
                       <span className="source-row-body">
                         <strong>{s.name}</strong>
-                        <small>{s.format} · {s.word_count} words</small>
+                        <small>{s.format} · {t("source.words", { count: s.word_count })}</small>
                       </span>
                     </button>
                   ))}
@@ -2211,22 +2243,22 @@ export default function App() {
                 {!activeSource ? (
                   <EmptyState
                     icon="book"
-                    title={sources.length ? "Choose a source to begin" : "Add your first source"}
+                    title={sources.length ? t("source.chooseTitle") : t("source.emptyTitle")}
                     action={
                       sources.length ? (
                         <button className="btn primary" onClick={() => void openSource(sources[0].item_id)}>
-                          Open “{sources[0].name}”
+                          {t("source.openNamed", { name: sources[0].name })}
                         </button>
                       ) : (
                         <button className="btn primary" onClick={openAddSource}>
-                          <Icon name="plus" size={15} /> Add source
+                          <Icon name="plus" size={15} /> {t("overview.addSource")}
                         </button>
                       )
                     }
                   >
                     {sources.length
-                      ? "Select a source from the list on the left. Once it opens, highlight any passage to assign a code or add an annotation."
-                      : "Sources are the interviews, notes or documents you want to analyse. Add one to start coding."}
+                      ? t("source.chooseBody")
+                      : t("source.emptyBody")}
                   </EmptyState>
                 ) : (
                   <>
@@ -2234,28 +2266,28 @@ export default function App() {
                       <div>
                         <div className="reader-title-row">
                           {sourceOrigin === "search" && (
-                            <button className="btn ghost compact" onClick={() => setTab("search")}>← Back to search</button>
+                            <button className="btn ghost compact" onClick={() => setTab("search")}>{t("source.backSearch")}</button>
                           )}
                           {sourceOrigin === "memos" && (
-                            <button className="btn ghost compact" onClick={() => setTab("memos")}>← Back to memos</button>
+                            <button className="btn ghost compact" onClick={() => setTab("memos")}>{t("source.backMemos")}</button>
                           )}
                           <h2>{activeSource.source.name}</h2>
                         </div>
                         <div className="meta-row">
                           <span>{activeSource.source.hierarchical_name}</span>
                           <span className="dot">·</span>
-                          <span>{activeSource.source.word_count} words</span>
+                          <span>{t("source.words", { count: activeSource.source.word_count })}</span>
                           <span className="dot">·</span>
-                          <span>{activeSource.references.length} coded passages</span>
+                          <span>{t("source.codedPassages", { count: activeSource.references.length })}</span>
                           <span className="dot">·</span>
-                          <span>{activeSource.annotations.length} annotations</span>
+                          <span>{t("source.annotations", { count: activeSource.annotations.length })}</span>
                         </div>
                       </div>
                       <div className="reader-actions">
-                        <button className="btn ghost compact" disabled={busy} onClick={() => renameSource(activeSource.source.item_id, activeSource.source.name)}>Rename</button>
-                        <button className="btn ghost compact danger-text" disabled={busy} onClick={() => deleteSource(activeSource.source.item_id, activeSource.source.name)}>Delete</button>
+                        <button className="btn ghost compact" disabled={busy} onClick={() => renameSource(activeSource.source.item_id, activeSource.source.name)}>{t("source.rename")}</button>
+                        <button className="btn ghost compact danger-text" disabled={busy} onClick={() => deleteSource(activeSource.source.item_id, activeSource.source.name)}>{t("source.delete")}</button>
                         <div className="coverage-box">
-                          <span className="muted small">Coverage</span>
+                          <span className="muted small">{t("source.coverage")}</span>
                           <strong>{(activeSource.coverage.coverage * 100).toFixed(1)}%</strong>
                           <div
                             className="meter"
@@ -2649,13 +2681,13 @@ export default function App() {
                                         deleted = res.deleted;
                                       } catch (err) {
                                         if (handleSourceConflict(err)) {
-                                          throw new Error("Reference no longer available.");
+                                          throw new Error(t("errors.referenceGone"));
                                         }
                                         throw err;
                                       }
                                       if (!deleted) {
                                         handleSourceConflict();
-                                        throw new Error("Reference no longer available.");
+                                        throw new Error(t("errors.referenceGone"));
                                       }
                                       await fetchProject();
                                       await loadSourceDetail(activeSource.source.item_id, {
@@ -3347,8 +3379,8 @@ export default function App() {
       )}
       {addSourceOpen && (
         <Modal
-          title="Add a source"
-          subtitle="Paste text or reference a local file. Sources stay in this local project."
+          title={t("addSource.title")}
+          subtitle={t("addSource.subtitle")}
           onClose={requestCloseAddSource}
           closeOnBackdrop={false}
           wide
@@ -3356,7 +3388,7 @@ export default function App() {
           <div
             className="segmented"
             role="tablist"
-            aria-label="Source input mode"
+            aria-label={t("addSource.modeAria")}
             onKeyDown={(e) => {
               if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
               e.preventDefault();
@@ -3376,7 +3408,7 @@ export default function App() {
               className={addSourceMode === "text" ? "active" : ""}
               onClick={() => { sourceFieldEditRef.current += 1; setAddSourceMode("text"); }}
             >
-              Paste text
+              {t("addSource.pasteTab")}
             </button>
             <button
               role="tab"
@@ -3386,16 +3418,16 @@ export default function App() {
               className={addSourceMode === "path" ? "active" : ""}
               onClick={() => { sourceFieldEditRef.current += 1; setAddSourceMode("path"); }}
             >
-              Import local file
+              {t("addSource.pathTab")}
             </button>
           </div>
           {addSourceMode === "text" ? (
             <div className="modal-form">
               <div className="file-pick-row">
                 <button type="button" className="btn subtle compact" onClick={() => fileInputRef.current?.click()}>
-                  Choose text file…
+                  {t("addSource.chooseFile")}
                 </button>
-                <span className="muted small">.txt, .md or .csv — fills the fields below.</span>
+                <span className="muted small">{t("addSource.chooseFileHint")}</span>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -3425,31 +3457,31 @@ export default function App() {
                 />
               </div>
               <label className="field">
-                <span>Source name</span>
-                <input autoFocus placeholder="e.g. Interview with Maria" value={newSourceName} onChange={(e) => { sourceFieldEditRef.current += 1; setNewSourceName(e.target.value); }} />
+                <span>{t("addSource.name")}</span>
+                <input autoFocus placeholder={t("addSource.namePlaceholder")} value={newSourceName} onChange={(e) => { sourceFieldEditRef.current += 1; setNewSourceName(e.target.value); }} />
               </label>
               <label className="field">
-                <span>Text</span>
-                <textarea rows={11} placeholder="Paste or type the transcript / notes here…" value={newSourceText} onChange={(e) => { sourceFieldEditRef.current += 1; setNewSourceText(e.target.value); }} />
+                <span>{t("addSource.text")}</span>
+                <textarea rows={11} placeholder={t("addSource.textPlaceholder")} value={newSourceText} onChange={(e) => { sourceFieldEditRef.current += 1; setNewSourceText(e.target.value); }} />
               </label>
               <div className="modal-actions">
-                <button className="btn ghost" onClick={requestCloseAddSource}>Cancel</button>
+                <button className="btn ghost" onClick={requestCloseAddSource}>{t("addSource.cancel")}</button>
                 <button className="btn primary" disabled={busy || !newSourceName.trim() || !newSourceText.trim()} onClick={() => void createSource(false)}>
-                  <Icon name="plus" size={15} /> Add source
+                  <Icon name="plus" size={15} /> {t("addSource.add")}
                 </button>
               </div>
             </div>
           ) : (
             <div className="modal-form">
               <label className="field">
-                <span>Local file path</span>
-                <input autoFocus placeholder="C:\Documents\interview.txt or /Users/you/notes.pdf" value={importPath} onChange={(e) => { sourceFieldEditRef.current += 1; setImportPath(e.target.value); }} />
+                <span>{t("addSource.localPath")}</span>
+                <input autoFocus placeholder={t("addSource.localPathPlaceholder")} value={importPath} onChange={(e) => { sourceFieldEditRef.current += 1; setImportPath(e.target.value); }} />
               </label>
-              <p className="muted small">Supported formats include text, DOCX, PDF and other source types supported by the local engine. The file is read from this computer.</p>
+              <p className="muted small">{t("addSource.localHint")}</p>
               <div className="modal-actions">
-                <button className="btn ghost" onClick={requestCloseAddSource}>Cancel</button>
+                <button className="btn ghost" onClick={requestCloseAddSource}>{t("addSource.cancel")}</button>
                 <button className="btn primary" disabled={busy || !importPath.trim()} onClick={() => void createSource(true)}>
-                  <Icon name="plus" size={15} /> Import source
+                  <Icon name="plus" size={15} /> {t("addSource.import")}
                 </button>
               </div>
             </div>
@@ -3545,7 +3577,7 @@ export default function App() {
           onClose={() => setSplitCodeTarget(null)}
           onChanged={() => {
             setSplitCodeTarget(null);
-            setNotice("Code split. Undo the last change from the toolbar if needed.");
+            setNotice(t("notices.codeSplit"));
             setCodebookPrivacySignal((v) => v + 1);
             void fetchProject();
           }}
@@ -3578,7 +3610,7 @@ export default function App() {
           {error && (
             <div className="toast error" role="alert">
               <span>{error}</span>
-              <button className="banner-close" aria-label="Dismiss error" onClick={() => setError(null)}>
+              <button className="banner-close" aria-label={t("a11y.dismissError")} onClick={() => setError(null)}>
                 <Icon name="close" size={14} />
               </button>
             </div>
@@ -3586,7 +3618,7 @@ export default function App() {
           {notice && (
             <div className="toast ok" role="status">
               <span>{notice}</span>
-              <button className="banner-close" aria-label="Dismiss notification" onClick={() => setNotice(null)}>
+              <button className="banner-close" aria-label={t("a11y.dismissNotice")} onClick={() => setNotice(null)}>
                 <Icon name="close" size={14} />
               </button>
             </div>

@@ -221,8 +221,30 @@ the chain, so treat migration/withdrawal events as expected chain boundaries.
 | `QUALIX_ENABLE_NVPX` | `.nvpx` adapter | Set `1` to enable the experimental macOS adapter |
 | `QUALIX_SQLANY_ENGINE` / `QUALIX_SQLANY_HOME` | `.nvpx` adapter | SQL Anywhere runtime location |
 | `QUALIX_SQLANY_CONNECT` | `.nvpx` adapter | Explicit SQL Anywhere connection string/credentials |
+| `QUALIX_PREFERENCES_PATH` | engine, desktop | Override the user-level `preferences.json` path (tests or portable profiles) |
 
-## 8. Troubleshooting
+## 8. Interface language
+
+The React workbench and the classic workspace include an interface language
+selector: `Language` in the React sidebar footer and the selector in the classic
+title bar. English and Simplified Chinese (`zh-CN`) catalogs are bundled
+offline and shared with the Tauri desktop menu labels.
+
+Your choice is stored in browser `localStorage` (`qualix.ui.locale`) and in a
+user-scoped `preferences.json` file managed by
+`GET/PUT /api/v1/preferences/ui`. Persisting outside browser storage keeps the
+selection when the desktop shell moves the local engine to a new port or
+project. The native Tauri menu rebuilds with the saved language on launch or
+the next project switch. Project content, code names, query syntax, serialized
+enum values and audit records are never translated.
+
+Coverage is incremental: navigation, overview, source import, coding, privacy,
+survey import, dataset grid and core classic workspace chrome are translated
+first; specialist panels that are not yet translated fall back to English.
+This selector ships in source builds after v0.1.1 and will be included in the
+next binary release; rebuild from source to use it with the v0.1.1 tag.
+
+## 9. Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|

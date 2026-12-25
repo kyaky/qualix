@@ -38,6 +38,7 @@ from ..services import (
     logbook as logbook_svc,
     matrices as matrices_svc,
     mcp as mcp_svc,
+    preferences as preferences_svc,
     privacy as privacy_svc,
     privacy_guard as privacy_guard_svc,
     providers as providers_svc,
@@ -4996,6 +4997,19 @@ async def api_version(request: Request) -> Response:
     })
 
 
+async def api_ui_preferences(request: Request) -> Response:
+    return JSONResponse(preferences_svc.get_ui_preferences())
+
+
+async def api_ui_preferences_update(request: Request) -> Response:
+    try:
+        body = await WebApp.body(request)
+        result = preferences_svc.set_ui_preferences(body)
+    except ValueError as exc:
+        return WebApp.fail(str(exc), 400)
+    return JSONResponse(result)
+
+
 def _export_block_enum() -> list[str]:
     return sorted(set(exports_svc.VALID_BLOCKS) | set(exports_svc.BLOCK_ALIASES))
 
@@ -6254,6 +6268,9 @@ def create_app(project_path: str | Path) -> Starlette:
         *v1_routes,
         Route("/api/version", api_version),
         Route("/api/v1/version", api_version),
+        Route("/api/v1/preferences/ui", api_ui_preferences),
+        Route("/api/v1/preferences/ui", api_ui_preferences_update,
+              methods=["PUT"]),
         Route("/api/openapi.json", api_openapi),
         Route("/api/v1/openapi.json", api_openapi),
         Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),

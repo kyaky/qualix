@@ -224,8 +224,8 @@ def test_add_source_draft_is_guarded_against_backdrop_and_composing_escape():
     app = _read(APP)
     assert "requestCloseAddSource" in app
     assert "closeOnBackdrop={false}" in app
-    assert "Discard source draft?" in app
-    modal_use = _function_slice(app, "subtitle=\"Paste text or reference a local file. Sources stay in this local project.\"", "</Modal>")
+    assert "addSource.discardTitle" in app
+    modal_use = _function_slice(app, "title={t(\"addSource.title\")}", "</Modal>")
     assert "onClose={requestCloseAddSource}" in modal_use
     assert "closeOnBackdrop={false}" in modal_use
     modal = _read(MODAL)
@@ -271,7 +271,7 @@ def test_add_source_cancel_and_session_guard():
     app = _read(APP)
     modal_use = _function_slice(
         app,
-        'subtitle="Paste text or reference a local file. Sources stay in this local project."',
+        'title={t("addSource.title")}',
         "</Modal>",
     )
     assert modal_use.count("onClick={requestCloseAddSource}") >= 2
@@ -461,7 +461,7 @@ def test_modal_open_blocks_tab_focus_and_reader_shortcuts():
     """Re-audit round 3 P1-7: async source open cannot steal focus or code behind a dialog."""
     app = _read(APP)
     assert "function anyModalOpen(): boolean {" in app
-    tab_eff = _function_slice(app, "prevTabRef.current = tab;", "}, [tab, announce]);")
+    tab_eff = _function_slice(app, "prevTabRef.current = tab;", "}, [tab, announce, t]);")
     assert "if (anyModalOpen()) return;" in tab_eff
     assert "if (!anyModalOpen()) mainRef.current?.focus();" in tab_eff
     pre = _function_slice(app, "onKeyDown={(e) => {\n                          if (e.nativeEvent.isComposing", "const state: CaretState")
@@ -528,7 +528,7 @@ def test_add_source_drafts_cleared_and_file_read_race_guarded():
     assert "fileReadSeqRef.current += 1;" in rev
     assert "sourceFieldEditRef.current += 1;" in rev
 
-    modal_use = _function_slice(app, 'subtitle="Paste text or reference a local file. Sources stay in this local project."', "</Modal>")
+    modal_use = _function_slice(app, 'title={t("addSource.title")}', "</Modal>")
     assert "const readSeq = ++fileReadSeqRef.current;" in modal_use
     assert "const editAtStart = sourceFieldEditRef.current;" in modal_use
     assert "readSeq !== fileReadSeqRef.current" in modal_use
