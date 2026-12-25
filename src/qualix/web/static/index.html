@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Qualix — qualitative analysis</title>
+  <title data-i18n="classic.page.title">Qualix - qualitative analysis</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235C1B6B'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='21' font-weight='700' text-anchor='middle' fill='%23ffffff'%3Eq%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css?v=0.2.6">
 </head>
@@ -15,13 +15,13 @@
     <span class="brand-mark">Q</span><span class="brand-name">Qualix</span>
   </button>
   <div class="titlebar-project">
-    <span id="project-title" class="project-title">Loading…</span>
+    <span id="project-title" class="project-title" data-i18n="classic.titlebar.loading">Loading…</span>
     <span class="titlebar-chip" data-i18n="classic.titlebar.localProject">Local SQLite project</span>
   </div>
   <div class="titlebar-right">
-    <select id="locale-select" class="locale-select" aria-label="Language">
-      <option value="en">English</option>
-      <option value="zh-CN">简体中文</option>
+    <select id="locale-select" class="locale-select" aria-label="Language" data-i18n-aria-label="app.language">
+      <option value="en" data-i18n="app.language.en">English</option>
+      <option value="zh-CN" data-i18n="app.language.zhCN">简体中文</option>
     </select>
     <span id="title-stats" class="title-stats"></span>
     <a class="titlebar-link" href="/app/" title="Open the modern workbench" data-i18n-title="classic.titlebar.newWorkbenchTitle" data-i18n="classic.titlebar.newWorkbench">New workbench ↗</a>
@@ -86,7 +86,7 @@
               <button data-action="goto-framework" data-i18n="classic.welcome.framework">Framework matrices</button>
               <button data-action="goto-report" data-i18n="classic.welcome.report">Project summary</button>
             </nav>
-            <div class="welcome-side-foot">Qualix 0.1.2 · single-file SQLite</div>
+            <div class="welcome-side-foot" data-i18n="classic.welcome.version">Qualix 0.1.3 · single-file SQLite</div>
           </div>
           <div class="welcome-main">
             <div class="welcome-tiles">
@@ -227,9 +227,9 @@
           <div class="card query-card">
             <h3 class="card-title" data-i18n="classic.queries.wordFrequency">Word Frequency</h3>
             <div class="row small options-row">
-              <label><input type="checkbox" id="wf-stop" checked> Use stop words</label>
-              <label>Min length <input id="wf-minlen" type="number" min="1" value="2" class="num-input"></label>
-              <button id="wf-run" class="btn primary">Run</button>
+              <label><input type="checkbox" id="wf-stop" checked> <span data-i18n="classic.queries.useStopWords">Use stop words</span></label>
+              <label><span data-i18n="classic.queries.minLength">Min length</span> <input id="wf-minlen" type="number" min="1" value="2" class="num-input"></label>
+              <button id="wf-run" class="btn primary" data-i18n="app.search.run">Run</button>
             </div>
             <div id="wf-results" class="results"></div>
           </div>
@@ -238,15 +238,15 @@
             <h3 class="card-title" data-i18n="classic.queries.codingQuery">Coding Query</h3>
             <div class="row">
               <select id="cq-op">
-                <option value="AND">AND — coded at all</option>
-                <option value="OR">OR — coded at any</option>
-                <option value="ANDNOT">AND NOT — coded at A but not B</option>
-                <option value="NEAR">NEAR — coded near each other</option>
+                <option value="AND" data-i18n="classic.queries.opAnd">AND - coded at all</option>
+                <option value="OR" data-i18n="classic.queries.opOr">OR - coded at any</option>
+                <option value="ANDNOT" data-i18n="classic.queries.opAndNot">AND NOT - coded at A but not B</option>
+                <option value="NEAR" data-i18n="classic.queries.opNear">NEAR - coded near each other</option>
               </select>
-              <label class="small">Distance <input id="cq-dist" type="number" value="100" class="num-input"></label>
-              <button id="cq-run" class="btn primary">Run</button>
+              <label class="small"><span data-i18n="classic.queries.distance">Distance</span> <input id="cq-dist" type="number" value="100" class="num-input"></label>
+              <button id="cq-run" class="btn primary" data-i18n="app.search.run">Run</button>
             </div>
-            <div class="field-label">Codes</div>
+            <div class="field-label" data-i18n="classic.queries.codes">Codes</div>
             <div id="cq-codes" class="code-picker"></div>
             <div id="cq-results" class="results"></div>
           </div>
@@ -255,13 +255,13 @@
             <h3 class="card-title" data-i18n="classic.queries.matrixCoding">Matrix Coding</h3>
             <div class="row">
               <select id="mx-count">
-                <option value="references">coding references</option>
-                <option value="sources">sources</option>
-                <option value="characters">characters</option>
+                <option value="references" data-i18n="classic.queries.countReferences">coding references</option>
+                <option value="sources" data-i18n="classic.queries.countSources">sources</option>
+                <option value="characters" data-i18n="classic.queries.countCharacters">characters</option>
               </select>
-              <button id="mx-run" class="btn primary">Run</button>
+              <button id="mx-run" class="btn primary" data-i18n="app.search.run">Run</button>
             </div>
-            <div class="field-label">Codes (rows &amp; columns)</div>
+            <div class="field-label" data-i18n="classic.queries.matrixCodes">Codes (rows &amp; columns)</div>
             <div id="mx-codes" class="code-picker"></div>
             <div id="mx-results" class="results"></div>
           </div>
@@ -278,8 +278,8 @@
         </div>
         <div class="card">
           <div class="row">
-            <input id="fw-name" placeholder="New framework matrix name" class="grow">
-            <button id="fw-create" class="btn primary">Create matrix</button>
+            <input id="fw-name" placeholder="New framework matrix name" data-i18n-placeholder="classic.framework.namePlaceholder" class="grow">
+            <button id="fw-create" class="btn primary" data-i18n="classic.framework.create">Create matrix</button>
           </div>
           <div id="fw-list" class="data-list"></div>
         </div>
@@ -297,15 +297,15 @@
         <div class="query-grid">
           <div class="card">
             <h3 class="card-title" data-i18n="classic.cases.title">Cases</h3>
-            <div class="row"><input id="case-name" placeholder="New case name" class="grow"><button id="case-create" class="btn primary">Create</button></div>
+            <div class="row"><input id="case-name" placeholder="New case name" data-i18n-placeholder="classic.cases.namePlaceholder" class="grow"><button id="case-create" class="btn primary" data-i18n="classic.common.create">Create</button></div>
             <div id="case-list" class="results"></div>
           </div>
           <div class="card">
             <h3 class="card-title" data-i18n="classic.cases.classifications">Classifications</h3>
             <div class="row">
-              <input id="cls-name" placeholder="Classification name" class="grow">
-              <input id="cls-attrs" placeholder="Attributes (comma separated)" class="grow">
-              <button id="cls-create" class="btn primary">Create</button>
+              <input id="cls-name" placeholder="Classification name" data-i18n-placeholder="cases.field.classificationName" class="grow">
+              <input id="cls-attrs" placeholder="Attributes (comma separated)" data-i18n-placeholder="classic.cases.attributesPlaceholder" class="grow">
+              <button id="cls-create" class="btn primary" data-i18n="classic.common.create">Create</button>
             </div>
             <div id="cls-list" class="results"></div>
           </div>
@@ -319,7 +319,7 @@
             <h2 class="view-title" data-i18n="classic.graph.title">Co-occurrence Graph</h2>
             <p class="view-subtitle" data-i18n="classic.graph.subtitle">Codes linked when they share sources; node size = references.</p>
           </div>
-          <div class="row tight"><button id="graph-run" class="btn">↻ Update graph</button></div>
+          <div class="row tight"><button id="graph-run" class="btn"><span aria-hidden="true">↻</span> <span data-i18n="classic.graph.update">Update graph</span></button></div>
         </div>
         <div class="card">
           <div id="graph-box"></div>
@@ -335,64 +335,64 @@
             <p class="view-subtitle" data-i18n="classic.ai.subtitle">Review grounded AI suggestions before they become coding. Nothing is applied without your confirmation.</p>
           </div>
           <div class="row tight">
-            <label class="ai-filter-field"><input type="checkbox" id="ai-coder-visible" checked> Show AI coder in coding lists</label>
-            <button id="ai-compare-btn" class="btn">⇄ Human vs AI</button>
-            <button id="ai-refresh-btn" class="btn">↻ Refresh</button>
-            <button id="ai-statement-btn" class="btn primary">▤ AI use statement</button>
+            <label class="ai-filter-field"><input type="checkbox" id="ai-coder-visible" checked> <span data-i18n="classic.ai.showCoder">Show AI coder in coding lists</span></label>
+            <button id="ai-compare-btn" class="btn"><span aria-hidden="true">⇄</span> <span data-i18n="classic.ai.humanVsAiButton">Human vs AI</span></button>
+            <button id="ai-refresh-btn" class="btn"><span aria-hidden="true">↻</span> <span data-i18n="classic.ribbon.label.refresh">Refresh</span></button>
+            <button id="ai-statement-btn" class="btn primary"><span aria-hidden="true">▤</span> <span data-i18n="classic.ai.useStatement">AI use statement</span></button>
           </div>
         </div>
         <div class="card ai-provider-card">
           <div class="ai-provider-head">
-            <div><strong>New provider run</strong> <span class="mini">Preview the exact source text and data scope before consenting to send it.</span></div>
+            <div><strong data-i18n="classic.ai.newProviderRun">New provider run</strong> <span class="mini" data-i18n="classic.ai.providerRunDesc">Preview the exact source text and data scope before consenting to send it.</span></div>
             <div class="row tight">
-              <label class="ai-filter-field"><input type="checkbox" id="ai-enabled-toggle"> Project AI enabled</label>
-              <button class="btn small" id="ai-provider-toggle" aria-expanded="false" aria-controls="ai-provider-form">▸ Provider run</button>
+              <label class="ai-filter-field"><input type="checkbox" id="ai-enabled-toggle"> <span data-i18n="ai.toggle.enabled">Project AI enabled</span></label>
+              <button class="btn small" id="ai-provider-toggle" aria-expanded="false" aria-controls="ai-provider-form" data-i18n="classic.ai.providerRunCollapsed">▸ Provider run</button>
             </div>
           </div>
           <div id="ai-provider-form" class="ai-provider-form collapsed">
             <div class="row">
-              <label class="ai-filter-field">Source <select id="ai-run-source" class="ai-wide"></select></label>
-              <label class="ai-filter-field">Provider
+              <label class="ai-filter-field"><span data-i18n="ai.provider.sourceLabel">Source</span> <select id="ai-run-source" class="ai-wide"></select></label>
+              <label class="ai-filter-field"><span data-i18n="ai.provider.providerLabel">Provider</span>
                 <select id="ai-run-kind">
-                  <option value="openai_compatible">OpenAI-compatible</option>
-                  <option value="ollama">Ollama (local)</option>
-                  <option value="n1s">n1s.ai preset</option>
+                  <option value="openai_compatible" data-i18n="ai.provider.kind.openaiCompatible">OpenAI-compatible</option>
+                  <option value="ollama" data-i18n="ai.provider.kind.ollama">Ollama (local)</option>
+                  <option value="n1s" data-i18n="ai.provider.kind.n1s">n1s.ai preset</option>
                 </select>
               </label>
-              <label class="ai-filter-field">Base URL <input id="ai-run-base" placeholder="http://127.0.0.1:11434/v1" class="ai-wide"></label>
-              <label class="ai-filter-field">Model <input id="ai-run-model" placeholder="model name"></label>
+              <label class="ai-filter-field"><span data-i18n="ai.provider.baseUrlLabel">Base URL</span> <input id="ai-run-base" placeholder="http://127.0.0.1:11434/v1" class="ai-wide"></label>
+              <label class="ai-filter-field"><span data-i18n="ai.provider.modelLabel">Model</span> <input id="ai-run-model" placeholder="model name" data-i18n-placeholder="ai.provider.modelPlaceholder"></label>
             </div>
             <div class="row">
-              <label class="ai-filter-field">API key env <input id="ai-run-keyenv" placeholder="OPENAI_API_KEY (optional)"></label>
-              <label class="ai-filter-field">Prompt name <input id="ai-run-prompt-name" value="coding"></label>
-              <label class="ai-filter-field grow">Prompt template <input id="ai-run-prompt" class="grow" placeholder="Optional coding instructions…"></label>
+              <label class="ai-filter-field"><span data-i18n="classic.ai.apiKeyEnv">API key env</span> <input id="ai-run-keyenv" placeholder="OPENAI_API_KEY (optional)" data-i18n-placeholder="classic.ai.keyEnvPlaceholder"></label>
+              <label class="ai-filter-field"><span data-i18n="ai.provider.promptNameLabel">Prompt name</span> <input id="ai-run-prompt-name" value="coding"></label>
+              <label class="ai-filter-field grow"><span data-i18n="classic.ai.promptTemplate">Prompt template</span> <input id="ai-run-prompt" class="grow" placeholder="Optional coding instructions…" data-i18n-placeholder="ai.provider.promptTemplatePlaceholder"></label>
             </div>
             <div class="row">
-              <button id="ai-run-preview" class="btn">◎ Preview data to send</button>
-              <button id="ai-run-go" class="btn primary" disabled>▶ Generate suggestions</button>
-              <button id="ai-run-cancel" class="btn small danger" type="button" hidden>■ Cancel run</button>
+              <button id="ai-run-preview" class="btn"><span aria-hidden="true">◎</span> <span data-i18n="ai.provider.previewButton">Preview data to send</span></button>
+              <button id="ai-run-go" class="btn primary" disabled><span aria-hidden="true">▶</span> <span data-i18n="ai.provider.generateButton">Generate suggestions</span></button>
+              <button id="ai-run-cancel" class="btn small danger" type="button" hidden><span aria-hidden="true">■</span> <span data-i18n="ai.provider.cancelButton">Cancel run</span></button>
               <span id="ai-run-status" class="mini" role="status" aria-live="polite"></span>
             </div>
-            <div id="ai-run-preview-box" class="ai-provider-preview" role="region" aria-label="Provider data preview"></div>
+            <div id="ai-run-preview-box" class="ai-provider-preview" role="region" aria-label="Provider data preview" data-i18n-aria-label="ai.provider.previewRegionAria"></div>
           </div>
         </div>
         <div class="card ai-toolbar">
           <div class="row tight ai-filters">
-            <label class="ai-filter-field">Source
-              <select id="ai-filter-source"><option value="">All sources</option></select>
+            <label class="ai-filter-field"><span data-i18n="ai.provider.sourceLabel">Source</span>
+              <select id="ai-filter-source"><option value="" data-i18n="classic.ai.allSources">All sources</option></select>
             </label>
-            <label class="ai-filter-field">Status
+            <label class="ai-filter-field"><span data-i18n="classic.ai.statusLabel">Status</span>
               <select id="ai-filter-status">
-                <option value="">All statuses</option>
-                <option value="suggested">Suggested</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="disputed">Disputed</option>
-                <option value="stale">Stale — review</option>
-                <option value="rejected">Rejected</option>
+                <option value="" data-i18n="ai.suggestions.filterAll">All statuses</option>
+                <option value="suggested" data-i18n="classic.ai.statusSuggested">Suggested</option>
+                <option value="confirmed" data-i18n="classic.ai.statusConfirmed">Confirmed</option>
+                <option value="disputed" data-i18n="classic.ai.statusDisputed">Disputed</option>
+                <option value="stale" data-i18n="classic.ai.statusStale">Stale - review</option>
+                <option value="rejected" data-i18n="classic.ai.statusRejected">Rejected</option>
               </select>
             </label>
-            <label class="ai-filter-field">Run
-              <select id="ai-filter-run"><option value="">All runs</option></select>
+            <label class="ai-filter-field"><span data-i18n="app.search.run">Run</span>
+              <select id="ai-filter-run"><option value="" data-i18n="classic.ai.allRuns">All runs</option></select>
             </label>
             <span id="ai-counts" class="mini ai-counts"></span>
           </div>
@@ -400,11 +400,11 @@
         <div class="ai-layout">
           <aside class="ai-side">
             <div class="card ai-side-card">
-              <div class="card-title">Runs</div>
+              <div class="card-title" data-i18n="classic.ai.runsTitle">Runs</div>
               <div id="ai-runs" class="ai-runs"></div>
             </div>
             <div class="card ai-side-card" id="ai-statement-card">
-              <div class="card-title">AI use statement</div>
+              <div class="card-title" data-i18n="classic.ai.useStatement">AI use statement</div>
               <div id="ai-statement" class="ai-statement"></div>
             </div>
           </aside>
@@ -420,20 +420,20 @@
             <p class="view-subtitle" data-i18n="classic.report.subtitle">Counts, codes and references: the classic project overview.</p>
           </div>
           <div class="row tight">
-            <select id="report-format" aria-label="Export format">
-              <option value="xlsx">XLSX workbook</option>
-              <option value="docx">DOCX report</option>
-              <option value="pdf">PDF report</option>
-              <option value="html">HTML report</option>
-              <option value="md">Markdown</option>
-              <option value="csv">CSV extracts</option>
-              <option value="tsv">TSV extracts</option>
-              <option value="json">JSON bundle</option>
-              <option value="graphml">GraphML</option>
+            <select id="report-format" aria-label="Export format" data-i18n-aria-label="app.export.formatAria">
+              <option value="xlsx" data-i18n="classic.report.formatXlsx">XLSX workbook</option>
+              <option value="docx" data-i18n="classic.report.formatDocx">DOCX report</option>
+              <option value="pdf" data-i18n="app.export.format.pdf.title">PDF report</option>
+              <option value="html" data-i18n="app.export.format.html.title">HTML report</option>
+              <option value="md" data-i18n="reports.format.markdown">Markdown</option>
+              <option value="csv" data-i18n="app.export.format.csv.title">CSV extracts</option>
+              <option value="tsv" data-i18n="app.export.format.tsv.title">TSV extracts</option>
+              <option value="json" data-i18n="app.export.format.json.title">JSON bundle</option>
+              <option value="graphml" data-i18n="app.export.format.graphml.title">GraphML</option>
             </select>
-            <button id="report-export-btn" class="btn">⤓ Export</button>
-            <button id="report-run" class="btn">↻ Refresh</button>
-            <button id="report-save" class="btn primary">Save as report item</button>
+            <button id="report-export-btn" class="btn"><span aria-hidden="true">⤓</span> <span data-i18n="app.export">Export</span></button>
+            <button id="report-run" class="btn"><span aria-hidden="true">↻</span> <span data-i18n="classic.ribbon.label.refresh">Refresh</span></button>
+            <button id="report-save" class="btn primary" data-i18n="classic.report.saveAsItem">Save as report item</button>
           </div>
         </div>
         <div class="card"><div id="report-view"></div></div>
@@ -446,7 +446,7 @@
 <footer class="statusbar">
   <span id="status-left">Ready</span>
   <span id="status-center"></span>
-  <span id="status-right">Qualix 0.1.2 · local SQLite</span>
+  <span id="status-right" data-i18n="classic.footer.version">Qualix 0.1.3 · local SQLite</span>
 </footer>
 
 <div id="modal" class="modal hidden">
@@ -455,7 +455,7 @@
     <div id="modal-body"></div>
     <div class="modal-actions">
       <button id="modal-cancel" class="btn" data-i18n="classic.common.cancel">Cancel</button>
-      <button id="modal-ok" class="btn primary">OK</button>
+      <button id="modal-ok" class="btn primary" data-i18n="classic.common.ok">OK</button>
     </div>
   </div>
 </div>

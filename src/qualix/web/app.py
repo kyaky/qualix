@@ -4991,7 +4991,7 @@ async def api_export_formats(request: Request) -> Response:
 async def api_version(request: Request) -> Response:
     return JSONResponse({
         "app": "qualix",
-        "version": "0.1.2",
+        "version": "0.1.3",
         "api": "v1",
         "schema_version": SCHEMA_VERSION,
         "legacy_prefix": "/api",

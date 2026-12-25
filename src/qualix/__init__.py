@@ -4,4 +4,4 @@ The data model and feature semantics are validated by the compatibility test
 suite against a reference desktop QDA sample project (see docs/PARITY.md).
 """
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

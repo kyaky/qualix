@@ -76,14 +76,17 @@ async function ensureCoders(force = false) {
 
 function coderOptionsHtml(selected) {
   const cur = selected || "";
+  const defaultLabel = S.aiCoder && !S.aiCoder.visible
+    ? T("classic.coder.defaultViewAiHidden")
+    : T("app.references.defaultView");
   const opts = [
-    `<option value="">Default view${S.aiCoder && !S.aiCoder.visible ? " (AI hidden)" : ""}</option>`,
-    `<option value="all">All coders (include hidden AI)</option>`,
-    `<option value="human">All human coders</option>`,
+    `<option value="">${esc(defaultLabel)}</option>`,
+    `<option value="all">${esc(T("app.references.allCoders"))}</option>`,
+    `<option value="human">${esc(T("app.references.humanCoders"))}</option>`,
   ];
   for (const c of S.coders || []) {
     const value = c.is_ai ? "ai" : c.id;
-    const label = c.is_ai ? `${c.name} (AI coder)` : c.name;
+    const label = c.is_ai ? T("app.references.aiCoderOption", { name: c.name }) : c.name;
     opts.push(`<option value="${esc(value)}">${esc(label)}${c.reference_count ? ` — ${c.reference_count}` : ""}</option>`);
   }
   return opts.join("").replace(`value="${esc(cur)}"`, `value="${esc(cur)}" selected`);
@@ -92,10 +95,15 @@ function coderOptionsHtml(selected) {
 function coderBadgeHtml(r) {
   if (r.is_ai) {
     const color = r.coder_color_hex || "#7C3AED";
-    const how = r.ai_confirmation_source === "autonomy"
-      ? "autonomy policy"
-      : (r.ai_confirmed_by_name || "confirmation provenance unavailable");
-    return `<span class="ai-badge" style="background:${esc(color)}" title="AI coder (${esc(how)})">AI</span>`;
+    let title;
+    if (r.ai_confirmation_source === "autonomy") {
+      title = T("app.aiCoder.titleAutonomy");
+    } else if (r.ai_confirmed_by_name) {
+      title = T("app.aiCoder.titleConfirmedBy", { name: r.ai_confirmed_by_name });
+    } else {
+      title = T("classic.coder.titleProvenanceUnavailable");
+    }
+    return `<span class="ai-badge" style="background:${esc(color)}" title="${esc(title)}">AI</span>`;
   }
   return r.coder_name ? `<span class="coder-chip">${esc(r.coder_name)}</span>` : "";
 }
@@ -132,7 +140,7 @@ function updateSummaryChrome() {
   $("#status-center").textContent = stats;
   const nf = $("#nav-footer");
   if (nf) {
-    nf.innerHTML = `${esc(T("classic.summary.project"))}: <strong>${esc((S.project || {}).title || "Untitled")}</strong><br>` +
+    nf.innerHTML = `${esc(T("classic.summary.project"))}: <strong>${esc((S.project || {}).title || T("classic.common.untitled"))}</strong><br>` +
       esc(T("classic.summary.navStats", {
         sources: c.sources ?? 0, codes: c.codes ?? 0, cases: c.cases ?? 0,
       }));
@@ -158,12 +166,18 @@ function renderWelcomeStats() {
     `<div class="ws-row"><span>${esc(k)}</span><strong>${v ?? 0}</strong></div>`).join("");
 }
 
+function renderProjectTitle() {
+  const title = (S.project || {}).title || T("classic.common.untitled");
+  const el = $("#project-title");
+  if (el) el.textContent = title;
+}
+
 async function refreshProjectChrome() {
   const data = await api("/api/project");
   S.project = data.project;
   S.summary = data.summary;
   S.privacyRevision = data.privacy_revision ?? 0;
-  $("#project-title").textContent = data.project.title || "Untitled";
+  renderProjectTitle();
   updateSummaryChrome();
 }
 
@@ -320,9 +334,9 @@ async function ribbonAction(action) {
     case "nav-toggle": $("#workspace").classList.toggle("nav-collapsed"); break;
     case "start": switchView("welcome"); break;
     case "refresh": await refreshAll(); toast(T("classic.common.refreshed")); break;
-    case "new-folder": promptNewItem("folder", "New folder"); break;
-    case "new-code": promptNewItem("code", "New code"); break;
-    case "new-case": promptNewItem("case", "New case"); break;
+    case "new-folder": promptNewItem("folder", T("codebook.dialog.newFolder")); break;
+    case "new-code": promptNewItem("code", T("codebook.dialog.newCode")); break;
+    case "new-case": promptNewItem("case", T("cases.action.newCase")); break;
     case "new-text": case "import": promptImport(); break;
     case "goto-sources": switchView("sources"); break;
     case "goto-codes": switchView("codes"); break;
@@ -407,7 +421,7 @@ async function exportReport() {
 
 async function saveReport() {
   try {
-    await api("/api/reports", { method: "POST", body: { name: "Project Summary" } });
+    await api("/api/reports", { method: "POST", body: { name: T("classic.ribbon.label.project_summary") } });
     toast(T("classic.msg.reportSaved"));
     await refreshTree();
   } catch (e) { toast(e.message); }
@@ -415,7 +429,7 @@ async function saveReport() {
 
 // ---- modal ---------------------------------------------------------------
 
-function showModal(title, bodyHtml, onOk, okLabel = "OK") {
+function showModal(title, bodyHtml, onOk, okLabel = T("classic.common.ok")) {
   $("#modal-title").textContent = title;
   $("#modal-body").innerHTML = bodyHtml;
   $("#modal-ok").textContent = okLabel;
@@ -445,7 +459,9 @@ function switchView(view) {
   $$(".view-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
   const ctx = $("#view-context");
-  if (ctx) ctx.textContent = view === "welcome" ? "" : `Detail view — ${$(`.view-tab[data-view="${view}"]`)?.textContent || view}`;
+  if (ctx) ctx.textContent = view === "welcome" ? "" : T("classic.views.detailContext", {
+    name: $(`.view-tab[data-view="${view}"]`)?.textContent || view,
+  });
   if (view === "sources") {
     loadSources();
     if (S.activeSource) openSource(S.activeSource.item_id);
@@ -500,7 +516,9 @@ function renderTree() {
   const build = (parentKey, container) => {
     const items = S.tree.get(parentKey) || [];
     if (!items.length && parentKey === "root") {
-      container.innerHTML = `<div class="empty-state" style="padding:26px 10px"><p>No items yet.<br>Use <strong>Import</strong> or <strong>New Code</strong>.</p></div>`;
+      const importLabel = `<strong>${esc(T("classic.import.button"))}</strong>`;
+      const codeLabel = `<strong>${esc(T("classic.ribbon.label.new_code"))}</strong>`;
+      container.innerHTML = `<div class="empty-state" style="padding:26px 10px"><p>${esc(T("classic.tree.empty"))}<br>${T("classic.tree.emptyHint", { import: importLabel, code: codeLabel })}</p></div>`;
       return;
     }
     for (const it of items) {
@@ -540,7 +558,7 @@ function renderTree() {
 function renderFilterResults(box) {
   const items = S.filterResults || [];
   if (!items.length) {
-    box.innerHTML = `<div class="empty-state" style="padding:22px 8px"><p>No matching items.</p></div>`;
+    box.innerHTML = `<div class="empty-state" style="padding:22px 8px"><p>${esc(T("classic.tree.noMatch"))}</p></div>`;
     return;
   }
   for (const it of items) {
@@ -610,16 +628,22 @@ async function loadSources() {
 function renderSourceList() {
   const box = $("#source-list");
   const count = $("#sources-count");
-  if (count) count.textContent = `${S.sources.length} item${S.sources.length === 1 ? "" : "s"}`;
+  if (count) {
+    count.textContent = T(S.sources.length === 1 ? "classic.sources.countOne" : "classic.sources.countOther", {
+      count: S.sources.length,
+    });
+  }
   if (!S.sources.length) {
+    const importLabel = `<strong>${esc(T("classic.sources.import"))}</strong>`;
+    const newTextLabel = `<strong>${esc(T("classic.sources.newText"))}</strong>`;
     box.innerHTML = `<div class="empty-state"><div class="empty-glyph">▤</div>
-      <p>No sources yet. Use <strong>Import</strong> or <strong>New Text Source</strong>.</p></div>`;
+      <p>${T("classic.sources.emptyList", { import: importLabel, newText: newTextLabel })}</p></div>`;
     return;
   }
   box.innerHTML = S.sources.map((s) => `
     <div class="list-row ${S.activeSource?.item_id === s.item_id ? "selected" : ""}" data-id="${s.item_id}">
       <span class="name">${esc(s.name)}</span>
-      <span class="meta">${esc(s.format)} · ${s.word_count} words</span>
+      <span class="meta">${esc(s.format)} · ${esc(T("source.words", { count: s.word_count }))}</span>
     </div>`).join("");
   $$(".list-row", box).forEach((el) => el.addEventListener("click", () => openSource(el.dataset.id)));
 }
@@ -661,7 +685,7 @@ function buildHighlightedText(text, refs) {
     const active = spans.filter((r) => r.u16Start <= a && r.u16End >= b);
     if (active.length) {
       const first = active[0];
-      const titles = active.map((r) => `[${r.is_ai ? "AI Agent" : (r.coder_name || "Human")} · ${r.code_path || r.code_name}] ${sliceCp(text, r.start_x, r.start_x + r.length_x).slice(0, 120)}`).join("\n");
+      const titles = active.map((r) => `[${r.is_ai ? T("classic.coding.aiAgent") : (r.coder_name || T("classic.coding.human"))} · ${r.code_path || r.code_name}] ${sliceCp(text, r.start_x, r.start_x + r.length_x).slice(0, 120)}`).join("\n");
       const aiClass = active.some((r) => r.is_ai) ? " ai-ref" : "";
       html += `<mark class="ref${active.length > 1 ? " multi" : ""}${aiClass}" data-refs="${active.map((r) => r.id).join(",")}" style="background:${colorForCode(first.code_id)}" title="${esc(titles)}">${esc(seg)}</mark>`;
     } else {
@@ -676,22 +700,25 @@ function renderSourceViewer() {
   const data = S.activeSourceData;
   if (!data) {
     box.innerHTML = `<div class="empty-state"><div class="empty-glyph">▤</div>
-      <p>Select a source from the navigation tree or list to read and code it.</p></div>`;
+      <p>${esc(T("classic.sources.empty"))}</p></div>`;
     return;
   }
   const src = data.source;
   const refs = data.references || [];
   const annotations = data.annotations || [];
   const cov = (data.coverage.coverage * 100).toFixed(1);
+  const selectFirstTitle = esc(T("classic.coding.selectTextFirst"));
   box.innerHTML = `
     <div class="source-header">
       <div>
         <div class="source-title">${esc(src.name)}</div>
-        <div class="source-meta">${esc(src.hierarchical_name)} · ${esc(src.format)} · ${src.word_count} words · ${cov}% coded</div>
+        <div class="source-meta">${esc(T("classic.sources.meta", {
+          path: src.hierarchical_name || "", format: src.format || "", words: src.word_count ?? 0, coverage: cov,
+        }))}</div>
       </div>
       <div class="row tight">
-        <button id="src-annotate-sel" class="btn" title="Select text first">✎ Annotate…</button>
-        <button id="src-code-sel" class="btn primary" title="Select text first">◇ Code selection…</button>
+        <button id="src-annotate-sel" class="btn" title="${selectFirstTitle}"><span aria-hidden="true">✎</span> ${esc(T("classic.coding.annotate"))}</button>
+        <button id="src-code-sel" class="btn primary" title="${selectFirstTitle}"><span aria-hidden="true">◇</span> ${esc(T("classic.coding.codeSelectionButton"))}</button>
       </div>
     </div>
     <div class="source-layout">
@@ -700,10 +727,10 @@ function renderSourceViewer() {
       </div>
       <div class="ref-panel">
         <div class="row tight" style="justify-content:space-between;align-items:center">
-          <h4 style="margin:0">Coding references (${refs.length})</h4>
-          <label class="mini">Coder <select id="src-coder-select">${coderOptionsHtml(S.coderFilter)}</select></label>
+          <h4 style="margin:0">${esc(T("classic.coding.referencesHeading", { count: refs.length }))}</h4>
+          <label class="mini">${esc(T("app.references.coder"))} <select id="src-coder-select">${coderOptionsHtml(S.coderFilter)}</select></label>
         </div>
-        ${data.total_references != null && data.total_references !== refs.length ? `<div class="mini">${data.total_references - refs.length} hidden by coder filter</div>` : ""}
+        ${data.total_references != null && data.total_references !== refs.length ? `<div class="mini">${esc(T("classic.sources.hiddenByCoder", { count: data.total_references - refs.length }))}</div>` : ""}
         <ul class="ref-list" id="src-ref-list">
           ${refs.map((r) => `
             <li data-id="${r.id}">
@@ -711,10 +738,10 @@ function renderSourceViewer() {
                 <div><span class="ref-swatch" style="background:${colorForCode(r.code_id)}"></span><strong>${esc(r.code_name)}</strong> ${coderBadgeHtml(r)}</div>
                 <div class="ref-text">${esc(r.coded_text.slice(0, 140))}</div>
               </div>
-              <button class="ref-delete" data-ref="${r.id}" title="Remove coding">✕</button>
-            </li>`).join("") || `<li class="muted small">No coding yet — select text and choose “Code selection…”.</li>`}
+              <button class="ref-delete" data-ref="${r.id}" title="${esc(T("classic.coding.removeCoding"))}">✕</button>
+            </li>`).join("") || `<li class="muted small">${esc(T("classic.coding.noRefs"))}</li>`}
         </ul>
-        <h4 style="margin-top:14px">Annotations (${annotations.length})</h4>
+        <h4 style="margin-top:14px">${esc(T("classic.annotations.heading", { count: annotations.length }))}</h4>
         <ul class="ref-list" id="src-ann-list">
           ${annotations.map((a) => `
             <li data-id="${a.id}">
@@ -722,8 +749,8 @@ function renderSourceViewer() {
                 <div class="ref-text">${esc(a.text)}</div>
                 <div class="mini">@${a.start_x}+${a.length_x}</div>
               </div>
-              <button class="ref-delete ann-delete" data-ann="${a.id}" title="Delete annotation">✕</button>
-            </li>`).join("") || `<li class="muted small">No annotations yet — select text and choose “Annotate…”.</li>`}
+              <button class="ref-delete ann-delete" data-ann="${a.id}" title="${esc(T("classic.annotations.delete"))}">✕</button>
+            </li>`).join("") || `<li class="muted small">${esc(T("classic.coding.noAnnotations"))}</li>`}
         </ul>
       </div>
     </div>`;
@@ -757,7 +784,7 @@ async function startAnnotationSelection() {
   const startCp = u16IndexToCp(fullText, offs.start);
   const endCp = u16IndexToCp(fullText, offs.end);
   showModal(T("classic.coding.addAnnotationTitle"), `
-    <blockquote style="margin:0 0 10px;padding:8px 10px;background:#FAF7FC;border-left:3px solid #801A96;border-radius:3px;font-size:12.5px">${esc(sliceCp(fullText, startCp, endCp) || "(document)")}</blockquote>
+    <blockquote style="margin:0 0 10px;padding:8px 10px;background:#FAF7FC;border-left:3px solid #801A96;border-radius:3px;font-size:12.5px">${esc(sliceCp(fullText, startCp, endCp) || T("classic.coding.documentFallback"))}</blockquote>
     <div class="row"><textarea id="annotation-text" rows="4" placeholder="${T("classic.coding.annotationPlaceholder")}"></textarea></div>`,
     async () => {
       const text = $("#annotation-text").value.trim();
@@ -842,16 +869,21 @@ async function loadCodes() {
 function renderCodeList() {
   const box = $("#code-list");
   const count = $("#codes-count");
-  if (count) count.textContent = `${S.codes.length} code${S.codes.length === 1 ? "" : "s"}`;
+  if (count) {
+    count.textContent = T(S.codes.length === 1 ? "classic.codes.countOne" : "classic.codes.countOther", {
+      count: S.codes.length,
+    });
+  }
   if (!S.codes.length) {
+    const newCodeLabel = `<strong>${esc(T("classic.codes.new"))}</strong>`;
     box.innerHTML = `<div class="empty-state"><div class="empty-glyph">◇</div>
-      <p>No codes yet. Use <strong>New Code</strong>.</p></div>`;
+      <p>${T("classic.codes.emptyList", { newCode: newCodeLabel })}</p></div>`;
     return;
   }
   box.innerHTML = S.codes.map((c) => `
     <div class="list-row ${S.activeCode?.id === c.code_id ? "selected" : ""}" data-id="${c.code_id}">
       <span class="name">${esc(c.name)}</span>
-      <span class="meta">${c.reference_count} refs · ${c.source_count} src</span>
+      <span class="meta">${esc(T("classic.codes.meta", { refs: c.reference_count, sources: c.source_count }))}</span>
     </div>`).join("");
   $$(".list-row", box).forEach((el) => el.addEventListener("click", () => openCode(el.dataset.id)));
 }
@@ -876,7 +908,7 @@ function renderCodeDetail() {
   const data = S.activeCodeData;
   if (!data) {
     box.innerHTML = `<div class="empty-state"><div class="empty-glyph">◇</div>
-      <p>Select a code to see its references.</p></div>`;
+      <p>${esc(T("classic.codes.empty"))}</p></div>`;
     return;
   }
   const refs = data.references;
@@ -884,13 +916,17 @@ function renderCodeDetail() {
     <div class="source-header">
       <div>
         <div class="source-title">${esc(data.code.name)}</div>
-        <div class="source-meta">${esc(data.code.hierarchical_name)} · ${refs.length} refs · ${data.coverage.source_count} sources · ${(data.coverage.coverage * 100).toFixed(1)}% coverage</div>
+        <div class="source-meta">${esc(T("classic.codes.detailMeta", {
+          path: data.code.hierarchical_name || "", refs: refs.length,
+          sources: data.coverage.source_count ?? 0,
+          coverage: (data.coverage.coverage * 100).toFixed(1),
+        }))}</div>
       </div>
       <div class="row tight">
-        <label class="mini">Coder <select id="code-coder-select">${coderOptionsHtml(S.coderFilter)}</select></label>
+        <label class="mini">${esc(T("app.references.coder"))} <select id="code-coder-select">${coderOptionsHtml(S.coderFilter)}</select></label>
       </div>
     </div>
-    ${data.total_references != null && data.total_references !== refs.length ? `<div class="mini">${data.total_references - refs.length} reference(s) hidden by coder filter</div>` : ""}
+    ${data.total_references != null && data.total_references !== refs.length ? `<div class="mini">${esc(T("classic.codes.hiddenByCoder", { count: data.total_references - refs.length }))}</div>` : ""}
     <ul class="ref-list">
       ${refs.map((r) => `
         <li>
@@ -899,8 +935,8 @@ function renderCodeDetail() {
             <span class="mini">@${r.start_x}+${r.length_x}</span> ${coderBadgeHtml(r)}
             <div class="ref-text">${esc(r.coded_text)}</div>
           </div>
-          <button class="ref-delete" data-ref="${r.id}" title="Remove coding">✕</button>
-        </li>`).join("") || `<li class="muted small">${data.total_references ? "No references match this coder filter." : "Not coded anywhere yet."}</li>`}
+          <button class="ref-delete" data-ref="${r.id}" title="${esc(T("classic.coding.removeCoding"))}">✕</button>
+        </li>`).join("") || `<li class="muted small">${esc(data.total_references ? T("classic.codes.noRefsFilter") : T("classic.codes.notCoded"))}</li>`}
     </ul>`;
   const codeCoder = $("#code-coder-select");
   if (codeCoder) codeCoder.onchange = () => {
@@ -925,7 +961,7 @@ function renderCodeDetail() {
 function renderPickers() {
   const html = S.codes.map((c) =>
     `<label><input type="checkbox" value="${c.code_id}"> ${esc(c.hierarchical_name || c.name)} <span class="mini">(${c.reference_count})</span></label>`
-  ).join("") || `<div class="muted small">No codes yet — create codes first.</div>`;
+  ).join("") || `<div class="muted small">${esc(T("classic.queries.noCodes"))}</div>`;
   $("#cq-codes").innerHTML = html;
   $("#mx-codes").innerHTML = html;
 }
@@ -937,17 +973,17 @@ function checkedCodes(containerId) {
 function renderTextSearchResult(res) {
   const box = $("#ts-results");
   if (!res || !Array.isArray(res.hits)) {
-    box.innerHTML = `<div class="empty-state" style="padding:18px"><p>No matches.</p></div>`;
+    box.innerHTML = `<div class="empty-state" style="padding:18px"><p>${esc(T("classic.queries.noMatches"))}</p></div>`;
     return;
   }
   if (!res.hits.length) {
-    box.innerHTML = `<div class="empty-state" style="padding:18px"><p>No matches.</p></div>`;
+    box.innerHTML = `<div class="empty-state" style="padding:18px"><p>${esc(T("classic.queries.noMatches"))}</p></div>`;
     setStatus(T("classic.status.searchHits", { count: 0 }));
     return;
   }
-  box.innerHTML = `<div class="mini" style="padding:4px 2px">${res.total} hit(s)</div>` + res.hits.map((h) => `
+  box.innerHTML = `<div class="mini" style="padding:4px 2px">${esc(T("classic.queries.hitCount", { count: res.total }))}</div>` + res.hits.map((h) => `
     <div class="hit">
-      <div class="where">${esc(h.source_path)} · position ${h.start}</div>
+      <div class="where">${esc(h.source_path)} · ${esc(T("classic.queries.position", { pos: h.start }))}</div>
       <div>…${esc(h.context_before)}<em>${esc(h.text)}</em>${esc(h.context_after)}…</div>
     </div>`).join("");
   setStatus(T("classic.status.searchHits", { count: res.total }));
@@ -978,7 +1014,7 @@ async function loadSavedSearches() {
   try {
     const res = await api("/api/saved-queries?type=text_search");
     const current = sel.value;
-    sel.innerHTML = `<option value="">Saved searches…</option>` +
+    sel.innerHTML = `<option value="">${esc(T("classic.queries.savedSearches"))}</option>` +
       (res.queries || []).map((q) => `<option value="${esc(q.item_id)}">${esc(q.name)}</option>`).join("");
     if (current && (res.queries || []).some((q) => q.item_id === current)) sel.value = current;
   } catch { /* saved searches are optional */ }
@@ -1042,7 +1078,7 @@ async function runWordFreq() {
     const res = await api(`/api/queries/word-frequency?${params}`);
     const max = Math.max(1, ...res.words.map((w) => w.count));
     $("#wf-results").innerHTML =
-      `<div class="mini" style="padding:4px 2px">${res.total_words} words · ${res.distinct_words} distinct</div>` +
+      `<div class="mini" style="padding:4px 2px">${esc(T("classic.queries.wordFreqSummary", { total: res.total_words, distinct: res.distinct_words }))}</div>` +
       res.words.map((w) => `
         <div class="bar-row">
           <div class="bar-label" title="${esc(w.word)}">${esc(w.word)}</div>
@@ -1073,8 +1109,8 @@ async function runCodingQuery() {
   try {
     const res = await api("/api/queries/coding", { method: "POST", body: { criteria } });
     const box = $("#cq-results");
-    if (!res.sources.length) { box.innerHTML = `<div class="empty-state" style="padding:18px"><p>No matching coding.</p></div>`; return; }
-    box.innerHTML = `<div class="mini" style="padding:4px 2px">${res.total_segments} segment(s) in ${res.source_count} source(s)</div>` +
+    if (!res.sources.length) { box.innerHTML = `<div class="empty-state" style="padding:18px"><p>${esc(T("classic.queries.noCodingMatch"))}</p></div>`; return; }
+    box.innerHTML = `<div class="mini" style="padding:4px 2px">${esc(T("classic.queries.segmentSummary", { segments: res.total_segments, sources: res.source_count }))}</div>` +
       res.sources.map((s) => `
         <div class="hit">
           <div class="where">${esc(s.source_name)}</div>
@@ -1108,19 +1144,29 @@ async function openCodingComparison() {
   if (S.codes.length < 2) { toast(T("classic.msg.twoCodesFirst")); return; }
   const opts = S.codes.map((c) => `<option value="${c.code_id}">${esc(c.hierarchical_name || c.name)}</option>`).join("");
   showModal(T("classic.modal.codingComparison"), `
-    <p class="small muted">Compare two codings: percentage agreement and Cohen's κ (character level).</p>
+    <p class="small muted">${esc(T("classic.compare.codingDesc"))}</p>
     <div class="row"><select id="cc-a">${opts}</select></div>
     <div class="row"><select id="cc-b">${opts}</select></div>
     <div id="cc-result"></div>`,
     async () => {
       const res = await api("/api/queries/coding-comparison", { method: "POST", body: {
         code_a: $("#cc-a").value, code_b: $("#cc-b").value } });
+      const na = T("classic.compare.notAvailable");
+      let detail = T("classic.compare.agreed", {
+        agreed: res.chars_agreed, onlyA: res.chars_only_a, onlyB: res.chars_only_b,
+      });
+      if (res.kappa_undefined_reason) {
+        detail += ` · ${T("classic.compare.kappaUndefined", { reason: res.kappa_undefined_reason })}`;
+      }
+      if (res.excluded_references) {
+        detail += ` · ${T("classic.compare.excludedRefs", { count: res.excluded_references })}`;
+      }
       $("#cc-result").innerHTML = `<div class="stat-grid" style="margin:12px 0 0">
-        <div class="stat-card"><div class="stat-label">Agreement</div><div class="stat-value">${(res.agreement * 100).toFixed(1)}%</div></div>
-        <div class="stat-card"><div class="stat-label">Kappa</div><div class="stat-value">${res.kappa == null ? "n/a" : res.kappa.toFixed(3)}</div></div>
-      </div><div class="mini">Agreed ${res.chars_agreed} chars · only A ${res.chars_only_a} · only B ${res.chars_only_b}${res.kappa_undefined_reason ? " · κ undefined: " + esc(res.kappa_undefined_reason) : ""}${res.excluded_references ? " · excluded incompatible refs " + res.excluded_references : ""}</div>`;
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.agreement"))}</div><div class="stat-value">${(res.agreement * 100).toFixed(1)}%</div></div>
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.kappa"))}</div><div class="stat-value">${res.kappa == null ? esc(na) : res.kappa.toFixed(3)}</div></div>
+      </div><div class="mini">${esc(detail)}</div>`;
       return false;  // keep the modal open to show results
-    }, "Compare");
+    }, T("app.nav.compare"));
 }
 
 async function openHumanAICompare() {
@@ -1129,39 +1175,52 @@ async function openHumanAICompare() {
   const opts = S.codes.map((c) =>
     `<option value="${esc(c.code_id)}">${esc(c.hierarchical_name || c.name)}</option>`).join("");
   showModal(T("classic.modal.humanVsAi"), `
-    <p class="small muted">Compare human-coded spans with AI-coder spans for one code (or all AI-coded codes). Cohen's κ and percentage agreement are character-level.</p>
-    <div class="row"><select id="hai-code"><option value="">All AI-coded codes</option>${opts}</select></div>
+    <p class="small muted">${esc(T("classic.compare.humanAiDesc"))}</p>
+    <div class="row"><select id="hai-code"><option value="">${esc(T("classic.compare.allAiCodes"))}</option>${opts}</select></div>
     <div id="hai-result"></div>`,
     async () => {
       const cid = $("#hai-code").value;
       const res = await api("/api/queries/human-ai-comparison", {
         method: "POST", body: cid ? { code_id: cid } : {} });
       const pct = (res.agreement * 100).toFixed(1);
-      const kappa = res.kappa == null ? "n/a" : res.kappa.toFixed(3);
+      const na = T("classic.compare.notAvailable");
+      const kappa = res.kappa == null ? na : res.kappa.toFixed(3);
+      let summary = T("classic.compare.humanAiAgreed", {
+        agreed: res.chars_agreed, onlyAi: res.chars_only_ai, onlyHuman: res.chars_only_human,
+      });
+      if (res.kappa_undefined_reason) {
+        summary += ` · ${T("classic.compare.kappaUndefined", { reason: res.kappa_undefined_reason })}`;
+      }
       const cards = `<div class="stat-grid" style="margin:12px 0 0">
-        <div class="stat-card"><div class="stat-label">Agreement</div><div class="stat-value">${pct}%</div></div>
-        <div class="stat-card"><div class="stat-label">Cohen's κ</div><div class="stat-value">${kappa}</div></div>
-        <div class="stat-card"><div class="stat-label">AI refs</div><div class="stat-value">${res.ai_references ?? 0}</div></div>
-        <div class="stat-card"><div class="stat-label">Human refs</div><div class="stat-value">${res.human_references ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.agreement"))}</div><div class="stat-value">${pct}%</div></div>
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.cohensKappa"))}</div><div class="stat-value">${esc(kappa)}</div></div>
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.aiRefs"))}</div><div class="stat-value">${res.ai_references ?? 0}</div></div>
+        <div class="stat-card"><div class="stat-label">${esc(T("classic.compare.humanRefs"))}</div><div class="stat-value">${res.human_references ?? 0}</div></div>
       </div>
-      <div class="mini">Agreed ${res.chars_agreed} chars · AI-only ${res.chars_only_ai} · human-only ${res.chars_only_human}${res.kappa_undefined_reason ? " · κ undefined: " + esc(res.kappa_undefined_reason) : ""}</div>`;
+      <div class="mini">${esc(summary)}</div>`;
       const codeRows = (res.by_code || []).map((c) => {
         const srcRows = (c.sources || []).filter((s) => (s.spans_ai || []).length || (s.spans_human || []).length);
         const side = srcRows.length ? `<div class="hai-grid">` + srcRows.map((s) => `
           <div>
-            <div class="mini">${esc(s.source_name)} · agree ${s.chars_agreed} · AI only ${s.chars_only_ai} · human only ${s.chars_only_human}</div>
+            <div class="mini">${esc(T("classic.compare.perSource", {
+              source: s.source_name || "", agreed: s.chars_agreed,
+              onlyAi: s.chars_only_ai, onlyHuman: s.chars_only_human,
+            }))}</div>
             <div class="hai-grid">
-              <div class="hai-col"><h5>AI Agent</h5>${(s.spans_ai || []).map((x) => `<div class="hai-span ai">${esc(x.text)}</div>`).join("") || `<span class="muted">—</span>`}</div>
-              <div class="hai-col"><h5>Human</h5>${(s.spans_human || []).map((x) => `<div class="hai-span">${esc(x.text)}</div>`).join("") || `<span class="muted">—</span>`}</div>
+              <div class="hai-col"><h5>${esc(T("classic.coding.aiAgent"))}</h5>${(s.spans_ai || []).map((x) => `<div class="hai-span ai">${esc(x.text)}</div>`).join("") || `<span class="muted">-</span>`}</div>
+              <div class="hai-col"><h5>${esc(T("classic.coding.human"))}</h5>${(s.spans_human || []).map((x) => `<div class="hai-span">${esc(x.text)}</div>`).join("") || `<span class="muted">-</span>`}</div>
             </div>
           </div>`).join("") + `</div>` : "";
         return `<div class="card" style="margin-top:10px"><strong>${esc(c.code_path || c.code_name)}</strong>
-          <span class="mini">· agreement ${(c.agreement * 100).toFixed(1)}% · κ ${c.kappa == null ? "n/a" : c.kappa.toFixed(3)}</span>
+          <span class="mini">· ${esc(T("classic.compare.codeAgreement", {
+            agreement: (c.agreement * 100).toFixed(1),
+            kappa: c.kappa == null ? na : c.kappa.toFixed(3),
+          }))}</span>
           ${side}</div>`;
       }).join("");
-      $("#hai-result").innerHTML = cards + (codeRows || `<div class="empty-state" style="padding:16px"><p>No AI-coded references in scope yet.</p></div>`);
+      $("#hai-result").innerHTML = cards + (codeRows || `<div class="empty-state" style="padding:16px"><p>${esc(T("classic.compare.noAiRefs"))}</p></div>`);
       return false;
-    }, "Compare");
+    }, T("app.nav.compare"));
 }
 
 // ---- framework -----------------------------------------------------------
@@ -1172,8 +1231,10 @@ async function loadFrameworks() {
   box.innerHTML = data.frameworks.map((f) => `
     <div class="list-row" data-id="${f.id}">
       <span class="name">${esc(f.name)}</span>
-      <span class="meta">${(f.config.rows || []).length} rows × ${(f.config.columns || []).length} cols</span>
-    </div>`).join("") || `<div class="empty-state" style="padding:20px"><p>No framework matrices yet.</p></div>`;
+      <span class="meta">${esc(T("classic.framework.meta", {
+        rows: (f.config.rows || []).length, cols: (f.config.columns || []).length,
+      }))}</span>
+    </div>`).join("") || `<div class="empty-state" style="padding:20px"><p>${esc(T("classic.framework.empty"))}</p></div>`;
   $$(".list-row", box).forEach((el) => el.addEventListener("click", () => openFramework(el.dataset.id)));
 }
 
@@ -1199,8 +1260,8 @@ async function renderFramework(fw) {
         <span class="mini">${esc(fw.hierarchical_name)}</span>
       </div>
       <div class="row">
-        <select id="fw-add-row">${rowOpts}</select><button id="fw-add-row-btn" class="btn">＋ Row (source)</button>
-        <select id="fw-add-col">${codeOpts}</select><button id="fw-add-col-btn" class="btn">＋ Column (code)</button>
+        <select id="fw-add-row">${rowOpts}</select><button id="fw-add-row-btn" class="btn"><span aria-hidden="true">＋</span> ${esc(T("classic.framework.addRowSource"))}</button>
+        <select id="fw-add-col">${codeOpts}</select><button id="fw-add-col-btn" class="btn"><span aria-hidden="true">＋</span> ${esc(T("classic.framework.addColumnCode"))}</button>
       </div>
       <div style="overflow:auto;border:1px solid var(--qx-border-soft);border-radius:4px">
         <table class="grid">
@@ -1212,15 +1273,15 @@ async function renderFramework(fw) {
               ${fw.columns.map((c) => {
                 const cell = fw.cells[`${r.id}|${c.id}`] || { summary: "", reference_count: 0 };
                 return `<td class="fw-cell">
-                  <div class="mini">${cell.reference_count} reference(s)</div>
+                  <div class="mini">${esc(T("classic.framework.refCount", { count: cell.reference_count }))}</div>
                   <textarea data-row="${r.id}" data-col="${c.id}" data-rev="${cell.revision || 0}">${esc(cell.summary)}</textarea>
                 </td>`;
               }).join("")}
-            </tr>`).join("") || `<tr><td colspan="${fw.columns.length + 1}" class="muted small" style="padding:14px">Add rows (sources) and columns (codes).</td></tr>`}
+            </tr>`).join("") || `<tr><td colspan="${fw.columns.length + 1}" class="muted small" style="padding:14px">${esc(T("classic.framework.emptyGrid"))}</td></tr>`}
           </tbody>
         </table>
       </div>
-      <div class="row" style="margin-top:10px"><button id="fw-save-all" class="btn primary">Save cell summaries</button></div>
+      <div class="row" style="margin-top:10px"><button id="fw-save-all" class="btn primary">${esc(T("classic.framework.saveCells"))}</button></div>
     </div>`;
   $("#fw-add-row-btn").onclick = async () => {
     try {
@@ -1278,13 +1339,15 @@ function renderCases() {
     <div class="list-row">
       <span class="name">${esc(c.item.name)}</span>
       <span class="meta">${c.values.map((v) => `${esc(v.attribute_name)}=${esc(v.value_text)}`).join(", ")}</span>
-    </div>`).join("") || `<div class="empty-state" style="padding:18px"><p>No cases yet.</p></div>`;
+    </div>`).join("") || `<div class="empty-state" style="padding:18px"><p>${esc(T("classic.cases.noCases"))}</p></div>`;
 
   const clsBox = $("#cls-list");
   clsBox.innerHTML = data.classifications.map((cls) => `
     <div class="card" style="margin-bottom:8px;padding:10px 12px">
       <strong>${esc(cls.item.name)}</strong> <span class="mini">${esc(cls.item.subtype || "")}</span>
-      <div class="mini" style="margin:2px 0 0">Attributes: ${cls.attributes.map((a) => `${esc(a.name)} (${esc(a.data_type)})`).join(", ") || "none"}</div>
+      <div class="mini" style="margin:2px 0 0">${esc(T("classic.cases.attributesLine", {
+        list: cls.attributes.map((a) => `${a.name} (${a.data_type})`).join(", ") || T("overview.auditNone"),
+      }))}</div>
       ${cls.attributes.length && data.cases.length ? `
         <div style="margin-top:8px">
           ${data.cases.map((c) => `
@@ -1296,9 +1359,9 @@ function renderCases() {
                           placeholder="${esc(a.name)}" value="${esc(v ? v.value_text : "")}">`;
               }).join("")}
             </div>`).join("")}
-          <button id="case-save-attrs" class="btn primary" style="margin-top:4px">Save attribute values</button>
+          <button id="case-save-attrs" class="btn primary" style="margin-top:4px">${esc(T("classic.cases.saveAttributes"))}</button>
         </div>` : ""}
-    </div>`).join("") || `<div class="empty-state" style="padding:18px"><p>No classifications yet.</p></div>`;
+    </div>`).join("") || `<div class="empty-state" style="padding:18px"><p>${esc(T("classic.cases.noClassifications"))}</p></div>`;
   const saveBtn = $("#case-save-attrs");
   if (saveBtn) saveBtn.onclick = async () => {
     try {
@@ -1321,7 +1384,7 @@ async function drawGraph() {
     const data = await api("/api/graph?mode=cooccurrence");
     const box = $("#graph-box");
     if (!data.nodes.length) {
-      box.innerHTML = `<div class="empty-state"><div class="empty-glyph">◉</div><p>No coded data to graph yet.</p></div>`;
+      box.innerHTML = `<div class="empty-state"><div class="empty-glyph">◉</div><p>${esc(T("classic.graph.empty"))}</p></div>`;
       $("#graph-table").innerHTML = "";
       return;
     }
@@ -1341,13 +1404,13 @@ async function drawGraph() {
     for (const n of data.nodes) {
       const p = pos.get(n.id);
       const r = 6 + 16 * Math.sqrt(n.references / maxRefs);
-      svg += `<circle cx="${p.x}" cy="${p.y}" r="${r.toFixed(1)}"><title>${esc(n.label)} — ${n.references} refs</title></circle>`;
+      svg += `<circle cx="${p.x}" cy="${p.y}" r="${r.toFixed(1)}"><title>${esc(T("classic.graph.nodeTitle", { label: n.label || "", refs: n.references ?? 0 }))}</title></circle>`;
       svg += `<text x="${(p.x + r + 3).toFixed(1)}" y="${(p.y + 3).toFixed(1)}">${esc(n.label.slice(0, 22))}</text>`;
     }
     svg += `</svg>`;
     box.innerHTML = svg;
     const sorted = [...data.nodes].sort((a, b) => b.betweenness - a.betweenness);
-    $("#graph-table").innerHTML = `<table class="grid" style="margin-top:10px"><thead><tr><th>Code</th><th>References</th><th>Degree</th><th>Betweenness</th><th>Closeness</th></tr></thead><tbody>` +
+    $("#graph-table").innerHTML = `<table class="grid" style="margin-top:10px"><thead><tr><th>${esc(T("explore.col.code"))}</th><th>${esc(T("explore.col.references"))}</th><th>${esc(T("explore.col.degree"))}</th><th>${esc(T("explore.col.betweenness"))}</th><th>${esc(T("explore.col.closeness"))}</th></tr></thead><tbody>` +
       sorted.map((n) => `<tr><td>${esc(n.path || n.label)}</td><td class="num">${n.references}</td><td class="num">${n.degree}</td><td class="num">${n.betweenness.toFixed(2)}</td><td class="num">${n.closeness.toFixed(2)}</td></tr>`).join("") +
       `</tbody></table>`;
   } catch (e) { toast(e.message); }
@@ -1360,12 +1423,14 @@ async function loadReport() {
     const data = await api("/api/reports/summary");
     const c = data.data.counts;
     const tiles = [
-      ["Sources", "sources"], ["Codes", "codes"], ["Coding references", "coding_references"],
-      ["Cases", "cases"], ["Queries", "queries"], ["Framework matrices", "framework_matrices"],
+      [T("classic.stats.sources"), "sources"], [T("classic.stats.codes"), "codes"],
+      [T("classic.stats.codingReferences"), "coding_references"],
+      [T("classic.stats.cases"), "cases"], [T("classic.stats.queries"), "queries"],
+      [T("classic.stats.frameworkMatrices"), "framework_matrices"],
     ];
     $("#report-view").innerHTML = `
       <div class="stat-grid">
-        ${tiles.map(([label, k]) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value">${c[k] ?? 0}</div></div>`).join("")}
+        ${tiles.map(([label, k]) => `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value">${c[k] ?? 0}</div></div>`).join("")}
       </div>
       <pre class="markdown">${esc(data.markdown)}</pre>`;
   } catch (e) { toast(e.message); }
@@ -1395,7 +1460,7 @@ function promptImport() {
       const text = $("#imp-text").value;
       const expectedPrivacy = S.privacyRevision ?? 0;
       if (path) await api("/api/sources", { method: "POST", body: { path, name: name || undefined, expected_privacy_revision: expectedPrivacy } });
-      else if (text) await api("/api/sources", { method: "POST", body: { name: name || "Untitled source", text, expected_privacy_revision: expectedPrivacy } });
+      else if (text) await api("/api/sources", { method: "POST", body: { name: name || T("classic.import.untitledSource"), text, expected_privacy_revision: expectedPrivacy } });
       else throw new Error(T("classic.import.pasteOrPath"));
       await refreshTree(); await loadSources(); await refreshProjectChrome();
       switchView("sources");
@@ -1404,13 +1469,19 @@ function promptImport() {
 
 // ---- AI review ----------------------------------------------------------
 
-const AI_STATUS_LABEL = {
-  suggested: "Suggested", confirmed: "Confirmed", disputed: "Disputed",
-  stale: "Stale — review", rejected: "Rejected",
+const AI_STATUS_KEY = {
+  suggested: "classic.ai.statusSuggested", confirmed: "classic.ai.statusConfirmed",
+  disputed: "classic.ai.statusDisputed", stale: "classic.ai.statusStale",
+  rejected: "classic.ai.statusRejected",
 };
 const AI_STATUS_ORDER = {
   suggested: 0, disputed: 1, confirmed: 2, stale: 3, rejected: 4,
 };
+
+function aiStatusLabel(status) {
+  const key = AI_STATUS_KEY[status];
+  return key ? T(key) : status;
+}
 
 function aiContextHtml(s) {
   const text = S.aiSourceText.get(s.source_id) || "";
@@ -1434,7 +1505,7 @@ function aiContextHtml(s) {
       const from = Math.max(0, st - 90);
       const to = Math.min(chars.length, st + Math.max(ln, 1) + 90);
       const snippet = chars.slice(from, to).join("");
-      return `<span class="ai-missing-quote">Proposed quote: “${esc(quote)}” — not found verbatim in this source.</span>` +
+      return `<span class="ai-missing-quote">${esc(T("classic.ai.proposedQuoteMissing", { quote }))}</span>` +
         `${from > 0 ? "…" : ""}${esc(snippet)}${to < chars.length ? "…" : ""}`;
     }
   }
@@ -1448,7 +1519,7 @@ function aiContextHtml(s) {
 function renderAIRuns() {
   const box = $("#ai-runs");
   if (!S.aiRuns.length) {
-    box.innerHTML = `<div class="mini">No AI runs in this project yet.</div>`;
+    box.innerHTML = `<div class="mini">${esc(T("classic.ai.noRuns"))}</div>`;
     return;
   }
   const counts = new Map();
@@ -1457,9 +1528,9 @@ function renderAIRuns() {
   }
   box.innerHTML = S.aiRuns.map((r) => {
     const when = String(r.created_at || "").replace("T", " ").replace("Z", "");
-    return `<div class="ai-run${S.aiFilters.run === r.id ? " active" : ""}" data-run="${esc(r.id)}" title="Filter suggestions by this run">
-      <div class="ai-run-top"><span>${esc(r.provider || "unknown")} / ${esc(r.model || "model")}</span><span class="ai-run-count">${counts.get(r.id) || 0}</span></div>
-      <div class="ai-run-meta">${esc(r.prompt_name || "prompt")} · ${esc(when)}<br>status: ${esc(r.status || "completed")}</div>
+    return `<div class="ai-run${S.aiFilters.run === r.id ? " active" : ""}" data-run="${esc(r.id)}" title="${esc(T("classic.ai.filterByRunTitle"))}">
+      <div class="ai-run-top"><span>${esc(r.provider || T("classic.ai.unknown"))} / ${esc(r.model || T("ai.runs.modelFallback"))}</span><span class="ai-run-count">${counts.get(r.id) || 0}</span></div>
+      <div class="ai-run-meta">${esc(r.prompt_name || T("classic.ai.promptFallback"))} · ${esc(when)}<br>${esc(T("classic.ai.statusLine", { status: r.status || "completed" }))}</div>
     </div>`;
   }).join("");
   $$(".ai-run", box).forEach((el) => el.addEventListener("click", () => {
@@ -1472,32 +1543,38 @@ function buildAIStatementMarkdown(stmt) {
   const s = (stmt || {}).suggestions || {};
   const providers = (stmt || {}).providers || [];
   const lines = [
-    "# AI use statement",
+    T("classic.ai.statementMdTitle"),
     "",
-    `Generated: ${stmt.generated_at || ""}`,
+    T("classic.ai.statementMdGenerated", { date: stmt.generated_at || "" }),
     "",
-    `Total AI runs: ${stmt.runs ?? 0}`,
+    T("classic.ai.statementMdTotalRuns", { count: stmt.runs ?? 0 }),
     "",
-    "## Providers",
+    T("classic.ai.statementMdProviders"),
   ];
   if (providers.length) {
-    for (const p of providers) lines.push(`- ${p.provider} / ${p.model}: ${p.runs} run(s)`);
+    for (const p of providers) {
+      lines.push(T("classic.ai.statementMdProviderRuns", {
+        provider: p.provider || "", model: p.model || "", runs: p.runs ?? 0,
+      }));
+    }
   } else {
-    lines.push("- None");
+    lines.push(T("classic.ai.statementMdNone"));
   }
-  lines.push("", "## Suggestion outcomes", "",
-    `- Suggested (awaiting decision): ${s.suggested ?? 0}`,
-    `- Confirmed coding references: ${stmt.active_confirmed_references ?? s.confirmed ?? 0}`,
-    `- Confirmed by human: ${stmt.confirmed_by_human ?? 0}`,
-    `- Confirmed by autonomy policy: ${stmt.confirmed_by_autonomy ?? 0}`,
-    `- Disputed: ${s.disputed ?? 0}`,
-    `- Rejected: ${s.rejected ?? 0}`,
-    `- Stale (requires review after source edit): ${s.stale ?? 0}`,
-    `- Ungrounded suggestions: ${stmt.ungrounded ?? 0}`,
-    `- Human-confirmed only: ${stmt.human_confirmed_only ? "yes" : "no (see autonomy policy confirmations)"}`,
-    "", "## Draft narrative", "");
+  lines.push("", T("classic.ai.statementMdOutcomes"), "",
+    T("classic.ai.statementMdSuggested", { count: s.suggested ?? 0 }),
+    T("classic.ai.statementMdConfirmedRefs", { count: stmt.active_confirmed_references ?? s.confirmed ?? 0 }),
+    T("classic.ai.statementMdConfirmedByHuman", { count: stmt.confirmed_by_human ?? 0 }),
+    T("classic.ai.statementMdConfirmedByPolicy", { count: stmt.confirmed_by_autonomy ?? 0 }),
+    T("classic.ai.statementMdDisputed", { count: s.disputed ?? 0 }),
+    T("classic.ai.statementMdRejected", { count: s.rejected ?? 0 }),
+    T("classic.ai.statementMdStale", { count: s.stale ?? 0 }),
+    T("classic.ai.statementMdUngrounded", { count: stmt.ungrounded ?? 0 }),
+    T("classic.ai.statementMdHumanOnly", {
+      value: stmt.human_confirmed_only ? T("classic.ai.statementMdYes") : T("classic.ai.statementMdNo"),
+    }),
+    "", T("classic.ai.statementMdNarrative"), "");
   const narrative = String(stmt.narrative ?? stmt.draft?.text ?? "").trim();
-  lines.push(narrative || "_No custom narrative supplied._", "");
+  lines.push(narrative || T("classic.ai.statementMdNoNarrative"), "");
   return lines.join("\n");
 }
 
@@ -1613,35 +1690,36 @@ function renderAIStatement() {
   if (!box) return;
   const stmt = S.aiStatement;
   if (!stmt) {
-    box.innerHTML = `<div class="mini">No AI usage recorded yet.</div>`;
+    box.innerHTML = `<div class="mini">${esc(T("classic.ai.noUsage"))}</div>`;
     return;
   }
   const s = stmt.suggestions || {};
   const rows = [
-    ["Runs", stmt.runs ?? 0],
-    ["Suggested", s.suggested ?? 0],
-    ["Confirmed", s.confirmed ?? 0],
-    ["Confirmed by human", stmt.confirmed_by_human ?? 0],
-    ["Confirmed by autonomy policy", stmt.confirmed_by_autonomy ?? 0],
-    ["Disputed", s.disputed ?? 0],
-    ["Rejected", s.rejected ?? 0],
-    ["Stale — review", s.stale ?? 0],
-    ["Ungrounded", stmt.ungrounded ?? 0],
+    [T("classic.ai.statementRuns"), stmt.runs ?? 0],
+    [T("classic.ai.statusSuggested"), s.suggested ?? 0],
+    [T("classic.ai.statusConfirmed"), s.confirmed ?? 0],
+    [T("classic.ai.statementConfirmedByHuman"), stmt.confirmed_by_human ?? 0],
+    [T("classic.ai.statementConfirmedByPolicy"), stmt.confirmed_by_autonomy ?? 0],
+    [T("classic.ai.statusDisputed"), s.disputed ?? 0],
+    [T("classic.ai.statusRejected"), s.rejected ?? 0],
+    [T("classic.ai.statusStale"), s.stale ?? 0],
+    [T("classic.ai.statementUngrounded"), stmt.ungrounded ?? 0],
   ];
   const providers = (stmt.providers || []).map((p) =>
-    `<div class="ai-provider">${esc(p.provider)} / ${esc(p.model)} — ${p.runs} run(s)</div>`).join("");
+    `<div class="ai-provider">${esc(T("classic.ai.providerRuns", { provider: p.provider || "", model: p.model || "", runs: p.runs ?? 0 }))}</div>`).join("");
   const persisted = stmt.narrative ?? stmt.draft?.text ?? "";
   const draftValue = S.aiDraftDirty ? S.aiDraftText : persisted;
   box.innerHTML = rows.map(([k, v]) =>
     `<div class="ai-stat-row"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("") +
-    (providers || `<div class="ai-provider">No providers recorded.</div>`) +
-    `<div class="ai-note-line">Human confirmation is the default; autonomous policy confirmations are labeled separately, audited and reversible. Source edits pause affected suggestions as stale for review.</div>
-     <label class="mini" for="ai-draft-text">Editable methodological appendix (draft narrative)</label>
-     <textarea id="ai-draft-text" class="ai-draft" maxlength="20000" placeholder="${T("classic.aiUsePlaceholder")}">${esc(draftValue)}</textarea>
+    (providers || `<div class="ai-provider">${esc(T("classic.ai.noProviders"))}</div>`) +
+    `<div class="ai-note-line">${esc(T("classic.ai.statementNote"))}</div>
+     <label class="mini" for="ai-draft-text">${esc(T("classic.ai.statementDraftLabel"))}</label>
+     <textarea id="ai-draft-text" class="ai-draft" maxlength="20000" placeholder="${esc(T("classic.aiUsePlaceholder"))}">${esc(draftValue)}</textarea>
      <div class="ai-draft-actions">
-       <button class="btn small primary" id="ai-save-draft">Save draft</button>
-       <button class="btn small" id="ai-download-statement">⤓ Download .md</button>
+       <button class="btn small primary" id="ai-save-draft">${esc(T("ai.action.saveDraft"))}</button>
+       <button class="btn small" id="ai-download-statement"><span aria-hidden="true">⤓</span> <span data-i18n="classic.ai.downloadMd">Download .md</span></button>
      </div>`;
+  if (window.QualixI18n) window.QualixI18n.apply(box);
   const ta = $("#ai-draft-text");
   if (ta) ta.addEventListener("input", () => {
     S.aiDraftText = ta.value;
@@ -1680,52 +1758,57 @@ function aiSuggestionCardHtml(s) {
   const grounding = s.grounding || {};
   const cov = (grounding.coverage === null || grounding.coverage === undefined)
     ? "—" : `${Math.round(Number(grounding.coverage) * 100)}%`;
-  const code = s.code_name || s.code_path || "(no code)";
-  const decision = s.decided_at
-    ? `Decided by ${esc(s.decided_by_name || s.decided_by || "unknown")} · ${esc(String(s.decided_at).replace("T", " ").replace("Z", ""))}${s.decision_note ? ` — ${esc(s.decision_note)}` : ""}`
-    : "";
+  const code = s.code_name || s.code_path || T("ai.suggestion.noCode");
+  let decision = "";
+  if (s.decided_at) {
+    decision = T("classic.ai.decidedBy", {
+      name: s.decided_by_name || s.decided_by || T("classic.ai.unknown"),
+      time: String(s.decided_at).replace("T", " ").replace("Z", ""),
+    });
+    if (s.decision_note) decision += ` - ${s.decision_note}`;
+  }
   const runMeta = s.provider ? `${s.provider}${s.model ? " / " + s.model : ""}` : "";
   const canNote = status === "suggested" || status === "confirmed" || status === "disputed";
   let controls = "";
   if (status === "suggested" && grounded && s.code_id) {
-    controls += `<button class="btn primary confirm" data-ai-action="confirm">✓ Confirm coding</button>`;
+    controls += `<button class="btn primary confirm" data-ai-action="confirm">✓ <span data-i18n="classic.ai.confirmCoding">Confirm coding</span></button>`;
   } else if (status === "suggested" && !grounded) {
-    controls += `<span class="ai-blocked">Cannot confirm — quote is not verbatim in the source.</span>`;
+    controls += `<span class="ai-blocked">${esc(T("classic.ai.cannotConfirmQuote"))}</span>`;
   } else if (status === "suggested" && !s.code_id) {
-    controls += `<span class="ai-blocked">Cannot confirm — no matching code.</span>`;
+    controls += `<span class="ai-blocked">${esc(T("classic.ai.cannotConfirmCode"))}</span>`;
   }
   if (status === "suggested" || status === "confirmed") {
-    controls += `<button class="btn" data-ai-action="dispute">⚑ Dispute</button>`;
+    controls += `<button class="btn" data-ai-action="dispute">⚑ ${esc(T("ai.action.dispute"))}</button>`;
   }
   if (status === "suggested" || status === "disputed") {
-    controls += `<button class="btn danger" data-ai-action="reject">✕ Reject</button>`;
+    controls += `<button class="btn danger" data-ai-action="reject">✕ ${esc(T("ai.action.reject"))}</button>`;
   }
   if (status === "confirmed") {
-    controls += `<span class="ai-blocked">Dispute first to withdraw this coding.</span>`;
+    controls += `<span class="ai-blocked">${esc(T("classic.ai.withdrawHint"))}</span>`;
   }
   if (status === "stale") {
-    controls += `<span class="ai-blocked">Evidence changed after the source edit — review the source, then re-run AI or code manually.</span>`;
+    controls += `<span class="ai-blocked">${esc(T("classic.ai.staleHint"))}</span>`;
   }
   const note = canNote
-    ? `<input class="ai-note" placeholder="${T("classic.decisionNotePlaceholder")}" aria-label="Decision note">`
+    ? `<input class="ai-note" placeholder="${esc(T("classic.decisionNotePlaceholder"))}" aria-label="${esc(T("classic.ai.decisionNoteAria"))}">`
     : "";
   const spanEnd = (Number(s.start_x) || 0) + (Number(s.length_x) || 0);
   return `<article class="ai-card status-${esc(status)}" data-id="${esc(s.id)}">
     <div class="ai-card-head">
-      <div class="ai-card-title"><span class="ai-status ${esc(status)}">${esc(AI_STATUS_LABEL[status] || status)}</span><strong>${esc(code)}</strong><span class="mini">· ${esc(s.source_name || "")}</span></div>
-      <div class="ai-card-meta">confidence ${esc(conf)}${runMeta ? ` · ${esc(runMeta)}` : ""}</div>
+      <div class="ai-card-title"><span class="ai-status ${esc(status)}">${esc(aiStatusLabel(status))}</span><strong>${esc(code)}</strong><span class="mini">· ${esc(s.source_name || "")}</span></div>
+      <div class="ai-card-meta">${esc(T("ai.suggestion.confidence", { value: conf }))}${runMeta ? ` · ${esc(runMeta)}` : ""}</div>
     </div>
     <div class="ai-context">${aiContextHtml(s)}</div>
-    ${s.rationale ? `<div class="ai-rationale"><strong>Rationale:</strong> ${esc(s.rationale)}</div>` : ""}
+    ${s.rationale ? `<div class="ai-rationale"><strong>${esc(T("classic.ai.rationaleLabel"))}</strong> ${esc(s.rationale)}</div>` : ""}
     <div class="ai-chips">
-      <span class="ai-chip ${grounded ? "ok" : "bad"}">${grounded ? "✓ Verbatim grounded" : "! Not grounded"}</span>
-      <span class="ai-chip">method: ${esc(grounding.method || "exact")}</span>
-      <span class="ai-chip">coverage: ${esc(cov)}</span>
-      <span class="ai-chip">span: ${esc(String(s.start_x ?? 0))}–${esc(String(spanEnd))}</span>
-      ${s.coding_reference_id ? `<span class="ai-chip ok">coding reference created</span>` : ""}
+      <span class="ai-chip ${grounded ? "ok" : "bad"}">${grounded ? esc(T("ai.suggestion.grounded")) : `! ${esc(T("ai.suggestion.notGrounded"))}`}</span>
+      <span class="ai-chip">${esc(T("classic.ai.method", { method: grounding.method || "exact" }))}</span>
+      <span class="ai-chip">${esc(T("classic.ai.coverage", { coverage: cov }))}</span>
+      <span class="ai-chip">${esc(T("ai.suggestion.span", { start: String(s.start_x ?? 0), end: String(spanEnd) }))}</span>
+      ${s.coding_reference_id ? `<span class="ai-chip ok">${esc(T("classic.ai.codingRefCreated"))}</span>` : ""}
     </div>
-    ${decision ? `<div class="ai-decision">${decision}</div>` : ""}
-    <div class="ai-actions">${note}${controls}<button class="btn small" data-ai-source="${esc(s.source_id)}">Open source</button></div>
+    ${decision ? `<div class="ai-decision">${esc(decision)}</div>` : ""}
+    <div class="ai-actions">${note}${controls}<button class="btn small" data-ai-source="${esc(s.source_id)}">${esc(T("app.search.openSource"))}</button></div>
   </article>`;
 }
 
@@ -1735,11 +1818,12 @@ function renderAISuggestions(list) {
     const noneAtAll = !S.aiSuggestions.length;
     box.innerHTML = `<div class="empty-state ai-empty">
       <div class="empty-glyph">✦</div>
-      <p>${noneAtAll ? "No AI suggestions yet. Generate suggestions with the AI provider/API, then review each quote here before it becomes coding." : "No AI suggestions match the current filters."}</p>
+      <p>${esc(noneAtAll ? T("classic.ai.emptyNone") : T("classic.ai.emptyFiltered"))}</p>
     </div>`;
     return;
   }
   box.innerHTML = `<div class="ai-suggestion-list">${list.map(aiSuggestionCardHtml).join("")}</div>`;
+  if (window.QualixI18n) window.QualixI18n.apply(box);
   $$(".ai-card", box).forEach((card) => {
     const id = card.dataset.id;
     $$("button[data-ai-action]", card).forEach((btn) => btn.addEventListener("click", () => aiDecision(id, btn.dataset.aiAction)));
@@ -1756,12 +1840,12 @@ function renderAIReview() {
   const sources = new Map();
   for (const s of all) sources.set(s.source_id, s.source_name || s.source_id);
   if (S.aiFilters.source && !sources.has(S.aiFilters.source)) S.aiFilters.source = "";
-  sourceSel.innerHTML = `<option value="">All sources</option>` +
+  sourceSel.innerHTML = `<option value="">${esc(T("classic.ai.allSources"))}</option>` +
     Array.from(sources.entries()).sort((a, b) => String(a[1]).localeCompare(String(b[1])))
       .map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
   sourceSel.value = S.aiFilters.source;
   if (S.aiFilters.run && !S.aiRuns.some((r) => r.id === S.aiFilters.run)) S.aiFilters.run = "";
-  runSel.innerHTML = `<option value="">All runs</option>` +
+  runSel.innerHTML = `<option value="">${esc(T("classic.ai.allRuns"))}</option>` +
     S.aiRuns.map((r) => `<option value="${esc(r.id)}">${esc(r.provider)}/${esc(r.model)} · ${esc(String(r.created_at || "").replace("T", " ").replace("Z", ""))}</option>`).join("");
   runSel.value = S.aiFilters.run;
   statusSel.value = S.aiFilters.status;
@@ -1776,7 +1860,9 @@ function renderAIReview() {
     return String(b.created_at || "").localeCompare(String(a.created_at || ""));
   });
   const awaiting = filtered.filter((s) => s.status === "suggested" || s.status === "disputed").length;
-  $("#ai-counts").textContent = `${filtered.length} shown of ${all.length} · ${awaiting} awaiting decision`;
+  $("#ai-counts").textContent = T("classic.ai.counts", {
+    shown: filtered.length, total: all.length, awaiting,
+  });
   renderAIRuns();
   renderAISuggestions(filtered);
 }
@@ -1785,7 +1871,7 @@ async function loadAIReview() {
   const statementSeq = ++S.aiStatementSeq;
   const box = $("#ai-suggestions");
   if (box) {
-    box.innerHTML = `<div class="empty-state ai-empty"><div class="empty-glyph">✦</div><p>Loading AI suggestions…</p></div>`;
+    box.innerHTML = `<div class="empty-state ai-empty"><div class="empty-glyph">✦</div><p>${esc(T("classic.ai.loading"))}</p></div>`;
   }
   try {
     const [runsData, sugData, statement, settingsData, sourcesData, codersData] = await Promise.all([
@@ -1851,7 +1937,7 @@ function aiProviderDefaults(kind) {
   if (kind === "n1s") {
     return { base: "https://api.n1s.ai/v1", keyEnv: "N1S_API_KEY", placeholder: "N1S_MODEL / DeepSeek / GLM / Kimi / Qwen" };
   }
-  return { base: "", keyEnv: "OPENAI_API_KEY", placeholder: "model name" };
+  return { base: "", keyEnv: "OPENAI_API_KEY", placeholder: T("ai.provider.modelPlaceholder") };
 }
 
 function syncAIProviderKindDefaults() {
@@ -1863,7 +1949,9 @@ function syncAIProviderKindDefaults() {
   const defaults = aiProviderDefaults(kindEl.value);
   baseEl.placeholder = defaults.base || "https://…/v1";
   modelEl.placeholder = defaults.placeholder;
-  keyEl.placeholder = defaults.keyEnv ? `${defaults.keyEnv} (optional)` : "not needed for local models";
+  keyEl.placeholder = defaults.keyEnv
+    ? `${defaults.keyEnv}${T("classic.ai.optionalSuffix")}`
+    : T("classic.ai.notNeededLocal");
   // Adopt the preset only when the current value is empty or another preset.
   const knownBases = ["", "http://127.0.0.1:11434/v1", "https://api.n1s.ai/v1"];
   if (knownBases.includes(baseEl.value.trim())) baseEl.value = defaults.base;
@@ -1922,23 +2010,39 @@ function renderAIProviderPreview() {
   const scope = p.data_scope || {};
   const req = p.request_preview || {};
   const destination = p.outside_localhost
-    ? `This data will leave localhost and be sent to ${p.provider.base_url} · model ${p.provider.model}.`
-    : `Local provider at ${p.provider.base_url} · model ${p.provider.model}. No external network destination.`;
+    ? T("classic.ai.previewNetworkDestination", { url: p.provider.base_url, model: p.provider.model })
+    : T("classic.ai.previewLocalDestination", { url: p.provider.base_url, model: p.provider.model });
   const credential = p.credential_source && p.credential_source !== "none"
-    ? `Credential source: ${p.credential_source} (value never stored).`
-    : "No API credential configured.";
+    ? T("classic.ai.previewCredentialSource", { source: p.credential_source })
+    : T("classic.ai.previewNoCredential");
+  const charsN = Number(scope.source_chars ?? 0);
+  const entriesN = Number(scope.codebook_entries ?? 0);
+  const charsText = T(charsN === 1 ? "classic.ai.previewSourceCharsOne" : "classic.ai.previewSourceCharsOther", { count: charsN });
+  const entriesText = T(entriesN === 1 ? "classic.ai.previewCodebookEntriesOne" : "classic.ai.previewCodebookEntriesOther", { count: entriesN });
+  const templateText = scope.prompt_template_chars
+    ? ` ${esc(T("classic.ai.previewTemplateChars", { count: scope.prompt_template_chars }))}` : "";
+  const sourceLine = T("classic.ai.previewSourceLine", {
+    source: `<strong>${esc(scope.source_name || scope.source_id || "")}</strong>`,
+    chars: esc(charsText),
+    entries: esc(entriesText),
+    prompt: esc(scope.prompt_name || "coding"),
+    template: templateText,
+    minutes: Math.round(Number(p.expires_in_seconds || 0) / 60),
+  });
   const requestView = JSON.stringify({
     url: req.url, model: req.model, temperature: req.temperature,
     max_tokens: req.max_tokens, stream: req.stream, messages: req.messages,
   }, null, 2);
+  const fieldsText = (scope.fields_sent || []).join(", ");
+  const paramsText = JSON.stringify(scope.local_run_params || {});
   box.innerHTML = `<div class="ai-consent-box ${p.outside_localhost ? "" : "local"}">
-    <strong>${p.outside_localhost ? "Network data preview" : "Local data preview"}</strong>
+    <strong>${esc(p.outside_localhost ? T("ai.provider.previewNetworkTitle") : T("ai.provider.previewLocalTitle"))}</strong>
     <div>${esc(destination)}</div>
-    <div>Source: <strong>${esc(scope.source_name || scope.source_id || "")}</strong> · ${esc(String(scope.source_chars ?? 0))} source character(s) · ${esc(String(scope.codebook_entries ?? 0))} codebook entr${Number(scope.codebook_entries) === 1 ? "y" : "ies"} · prompt “${esc(scope.prompt_name || "coding")}”${scope.prompt_template_chars ? ` + ${esc(String(scope.prompt_template_chars))} template chars` : ""}. Consent valid for ${Math.round(Number(p.expires_in_seconds || 0) / 60)} min.</div>
-    <details><summary>Full source text to be sent (${esc(String(scope.source_chars ?? 0))} chars)</summary><pre class="ai-consent-text">${esc(scope.source_text ?? scope.source_preview ?? "")}</pre></details>
-    <details><summary>Codebook and effective instructions</summary><pre class="ai-consent-text">${esc(JSON.stringify(scope.codebook || [], null, 2))}\n\n${esc(scope.effective_instructions || "")}</pre></details>
-    <details><summary>Exact request payload (messages/model/limits)</summary><pre class="ai-consent-text">${esc(requestView)}</pre></details>
-    <div class="mini">Fields sent: ${esc((scope.fields_sent || []).join(", "))}. Local run params: ${esc(JSON.stringify(scope.local_run_params || {}))}. ${esc(credential)}</div>
+    <div>${sourceLine}</div>
+    <details><summary>${esc(T("classic.ai.previewFullSource", { chars: String(scope.source_chars ?? 0) }))}</summary><pre class="ai-consent-text">${esc(scope.source_text ?? scope.source_preview ?? "")}</pre></details>
+    <details><summary>${esc(T("ai.provider.codebookSummary"))}</summary><pre class="ai-consent-text">${esc(JSON.stringify(scope.codebook || [], null, 2))}\n\n${esc(scope.effective_instructions || "")}</pre></details>
+    <details><summary>${esc(T("classic.ai.previewPayloadSummary"))}</summary><pre class="ai-consent-text">${esc(requestView)}</pre></details>
+    <div class="mini">${esc(T("classic.ai.previewFieldsSent", { fields: fieldsText, params: paramsText, credential }))}</div>
   </div>`;
 }
 
@@ -1953,7 +2057,7 @@ async function previewAIProviderRun() {
   S.aiPreviewController = controller;
   const seq = ++S.aiPreviewSeq;
   const signature = JSON.stringify(payload);
-  if (status) status.textContent = "Building preview…";
+  if (status) status.textContent = T("ai.provider.buildingPreview");
   try {
     const preview = await api("/api/ai/providers/preview", {
       method: "POST", body: payload, signal: controller.signal,
@@ -1980,7 +2084,7 @@ async function previewAIProviderRun() {
     renderAIProviderPreview();
     const go = $("#ai-run-go");
     if (go) go.disabled = false;
-    if (status) status.textContent = "Review the data scope above, then generate suggestions.";
+    if (status) status.textContent = T("classic.ai.previewReviewScope");
     toast(T("classic.msg.previewReady"));
   } catch (e) {
     if (e && e.name === "AbortError") return;
@@ -2021,7 +2125,7 @@ async function runAIProvider() {
   const status = $("#ai-run-status");
   S.aiActiveRunId = previewSnapshot.requestId;
   setAIProviderRunning(true);
-  if (status) status.textContent = "Sending to provider…";
+  if (status) status.textContent = T("classic.ai.sendingToProvider");
   let res;
   try {
     res = await api("/api/ai/providers/run", {
@@ -2047,7 +2151,7 @@ async function runAIProvider() {
   invalidateAIProviderPreview();
   setAIProviderRunning(false);
   const count = (res.suggestions || []).length;
-  const savedMessage = `Run saved · ${count} suggestion${count === 1 ? "" : "s"} awaiting review.`;
+  const savedMessage = T(count === 1 ? "classic.ai.runSavedOne" : "classic.ai.runSavedOther", { count });
   if (status) status.textContent = savedMessage;
   toast(T("classic.msg.providerSuggestions", { count }));
   try {
@@ -2067,7 +2171,7 @@ async function cancelAIProviderRun() {
       method: "POST", body: { request_id: requestId },
     });
     const status = $("#ai-run-status");
-    if (status) status.textContent = "Cancellation requested…";
+    if (status) status.textContent = T("ai.provider.cancelling");
     toast(T("classic.msg.cancelled"));
   } catch (e) {
     toast(e.message, 4200);
@@ -2133,8 +2237,8 @@ async function init() {
   $$("#view-welcome [data-action]").forEach((b) => b.addEventListener("click", () => {
     const a = b.dataset.action;
     if (a === "new-text" || a === "import") promptImport();
-    else if (a === "new-code") promptNewItem("code", "New code");
-    else if (a === "new-case") promptNewItem("case", "New case");
+    else if (a === "new-code") promptNewItem("code", T("codebook.dialog.newCode"));
+    else if (a === "new-case") promptNewItem("case", T("cases.action.newCase"));
     else if (a === "goto-queries") switchView("queries");
     else if (a === "goto-framework") switchView("framework");
     else if (a === "goto-report") switchView("report");
@@ -2143,7 +2247,7 @@ async function init() {
   // view-specific buttons
   $("#src-import-btn").onclick = promptImport;
   $("#src-new-text-btn").onclick = promptImport;
-  $("#code-new-btn").onclick = () => promptNewItem("code", "New code");
+  $("#code-new-btn").onclick = () => promptNewItem("code", T("codebook.dialog.newCode"));
 
   $("#ts-run").onclick = runTextSearch;
   $("#ts-q").addEventListener("keydown", (e) => { if (e.key === "Enter") runTextSearch(); });
@@ -2239,13 +2343,47 @@ async function init() {
   setStatus(T("classic.common.ready"));
 }
 
-window.addEventListener("qualix:locale", () => {
+function refreshLocaleUI() {
   const left = $("#status-left");
   if (left && ["Ready", "就绪", "classic.common.ready"].includes(left.textContent)) {
     left.textContent = T("classic.common.ready");
   }
+  if (S.project) renderProjectTitle();
   if (typeof renderRibbon === "function" && S.ribbonTab) renderRibbon(S.ribbonTab);
   if (typeof updateSummaryChrome === "function" && S.summary) updateSummaryChrome();
+  renderTree();
+  const ctx = $("#view-context");
+  if (ctx) {
+    ctx.textContent = S.view === "welcome" ? "" : T("classic.views.detailContext", {
+      name: $(`.view-tab[data-view="${S.view}"]`)?.textContent || S.view,
+    });
+  }
+  if (S.view === "sources") { renderSourceList(); renderSourceViewer(); }
+  if (S.view === "codes") { renderCodeList(); renderCodeDetail(); }
+  if (S.view === "queries") { renderPickers(); loadSavedSearches(); }
+  if (S.view === "framework") {
+    loadFrameworks().catch(() => {});
+    if (S.activeFramework) renderFramework(S.activeFramework).catch(() => {});
+  }
+  if (S.view === "cases" && S.casesData) renderCases();
+  if (S.view === "graph") drawGraph();
+  if (S.view === "ai") {
+    renderAIReview();
+    renderAIStatement();
+    renderAIProviderPreview();
+    syncAIProviderKindDefaults();
+    const toggle = $("#ai-provider-toggle");
+    const form = $("#ai-provider-form");
+    if (toggle && form) {
+      toggle.textContent = T(form.classList.contains("collapsed")
+        ? "classic.ai.providerRunCollapsed" : "classic.ai.providerRunExpanded");
+    }
+  }
+  if (S.view === "report") loadReport();
+}
+
+window.addEventListener("qualix:locale", () => {
+  refreshLocaleUI();
 });
 
 window.addEventListener("DOMContentLoaded", init);

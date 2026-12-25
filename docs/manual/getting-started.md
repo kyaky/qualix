@@ -44,8 +44,8 @@ Optional extras:
 
 ### Desktop (Windows)
 
-1. Install from the latest `Qualix_0.1.2_x64-setup.exe` (NSIS) or
-   `Qualix_0.1.2_x64_en-US.msi` release asset, or run the portable zip.
+1. Install from the latest `Qualix_0.1.3_x64-setup.exe` (NSIS) or
+   `Qualix_0.1.3_x64_en-US.msi` release asset, or run the portable zip.
 2. Launch **Qualix**. The shell starts the bundled engine on a free loopback
    port and opens the React workbench in a native 1440×900 window.
 3. First launch opens/creates a project in `Documents/qualix/study.qlx` unless
@@ -222,6 +222,8 @@ the chain, so treat migration/withdrawal events as expected chain boundaries.
 | `QUALIX_SQLANY_ENGINE` / `QUALIX_SQLANY_HOME` | `.nvpx` adapter | SQL Anywhere runtime location |
 | `QUALIX_SQLANY_CONNECT` | `.nvpx` adapter | Explicit SQL Anywhere connection string/credentials |
 | `QUALIX_PREFERENCES_PATH` | engine, desktop | Override the user-level `preferences.json` path (tests or portable profiles) |
+| `QUALIX_NVP_MAX_MEDIA_BYTES` | `.nvp` loader | Per-object embedded media limit in bytes (default 64 MiB) |
+| `QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES` | `.nvp` loader | Aggregate embedded media limit per import in bytes (default 256 MiB) |
 
 ## 8. Interface language
 
@@ -238,7 +240,7 @@ project. The native Tauri menu rebuilds with the saved language on launch or
 the next project switch. Project content, code names, query syntax, serialized
 enum values and audit records are never translated.
 
-All React workbench panels are translated, including navigation, overview, sources, coding, codebook, cases, framework matrices, compare, reports, explore, QDPX, search, memos, logbook, prompts/chat, AI, privacy, audit, dataset grid, survey import and dialogs. The classic workspace translates its core chrome, navigation, welcome, coding and import flows; some specialist classic HTML views may still fall back to English. This selector and native media extraction are included in v0.1.2.
+All application-owned interface surfaces are translated in both English and Simplified Chinese: the React workbench (all panels and shared dialogs), the classic workspace HTML/JS (ribbon, forms, views, generated tables, notices and statuses) and Tauri desktop menu/dialog labels. Project content, code/case/attribute names, query syntax, serialized enum values, audit records and backend diagnostic messages are not translated. Native media extraction and the localized interface are included in v0.1.3.
 
 ## 9. Troubleshooting
 

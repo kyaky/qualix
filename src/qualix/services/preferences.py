@@ -80,14 +80,16 @@ def set_ui_preferences(data: dict[str, Any],
     raw["locale"] = locale
     raw["updated_at"] = datetime.datetime.now(
         datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    serialized = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
+    if len(serialized.encode("utf-8")) > MAX_PREFERENCES_BYTES:
+        raise ValueError("preferences file would exceed the size limit")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(
             prefix=".preferences-", suffix=".json", dir=str(path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(raw, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
+                handle.write(serialized)
             os.replace(tmp_name, path)
         finally:
             try:

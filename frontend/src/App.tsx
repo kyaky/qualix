@@ -373,7 +373,7 @@ function anyModalOpen(): boolean {
 }
 
 export default function App() {
-  const { t, locale, setLocale, supportedLocales } = useI18n();
+  const { t, locale, setLocale, supportedLocales, persistenceError } = useI18n();
   const tRef = useRef(t);
   tRef.current = t;
   const [project, setProject] = useState<ProjectResponse | null>(null);
@@ -1917,6 +1917,11 @@ export default function App() {
               ))}
             </select>
           </label>
+          {persistenceError && (
+            <p className="sidebar-locale-error" role="status">
+              {t("app.languageSaveFailed")}
+            </p>
+          )}
           <div className="privacy-note">
             <Icon name="check" size={14} />
             <span>{t("app.privacyNote")}</span>

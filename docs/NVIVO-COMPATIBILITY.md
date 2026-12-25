@@ -412,3 +412,13 @@ reference and GC preserves blobs referenced by journal snapshots. On the
 Wellbeing fixture the import extracted 14 PDFs and reported two
 `missing_content` video diagnostics; the original `.nvp` SHA-256 was unchanged.
 Linked/external media files are not resolved and no network access is used.
+
+Import reports from this release use `report_version: 2` and include a
+`compatibility` summary (`status`, `metadata_only` counts for queries,
+matrices and imported dynamic sets, and `unsupported` flags for event history
+and group permissions), plus `media_skip_reasons`. Imported dynamic sets with
+opaque native criteria report `executable: false` and `count: null`; attempting
+to evaluate them or use them as a query scope returns an explicit
+`legacy_criteria_unsupported` error rather than an empty result. Embedded media
+budgets are enforced independently in both the bridge and Python with
+`QUALIX_NVP_MAX_MEDIA_BYTES` / `QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES`.

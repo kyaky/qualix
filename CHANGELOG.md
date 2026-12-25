@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-25
+
 ### Added
 
 - Complete React workbench localization: translated the remaining specialist panels
@@ -13,6 +15,24 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   reports, QDPX, AI, prompts/chat, search, memos, audit, export and edit dialogs)
   plus remaining App shell strings and classic workspace dynamic notices/statuses.
   Shared catalogs now contain 2,023 keys per locale with parity checks.
+
+- Native integrity and transparent conversion (Wave 7): media storage now
+  re-hashes the actual stream written/compared in `source_blobs`; duplicate or
+  conflicting manifest entries are rejected deterministically; Python enforces
+  the per-object and aggregate media budgets; binary duplicate checks prefer
+  `blob_sha256`; import reports include `report_version: 2` with a compatibility
+  summary; imported dynamic sets expose `executable: false`, `count: null` and
+  reject evaluation instead of looking empty; QDPX extensions come from
+  validated media containers with unknown-container loss entries; the desktop
+  shell shows a localized conversion summary, truncates errors on UTF-8
+  boundaries and native macOS `.nvpx` connections are bound to the temporary
+  engine/database with an extraction deadline; the scale benchmark exercises an
+  explicit dataset-anchor delete and undo/redo lifecycle.
+- Localization closure (Wave 8): shared React dialog defaults, complete classic
+  workspace HTML/JS catalog coverage, serialized locale persistence writes with
+  a localized persistence-failure notice, stale classic preference hydration
+  guard, non-clobbering classic status updates and corrected AI autonomy
+  wording.
 
 ## [0.1.2] - 2026-12-25
 

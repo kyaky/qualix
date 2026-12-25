@@ -2577,3 +2577,5 @@ tbody tr:hover {
 .dataset-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 4px; }
 .dataset-link { border: 0; background: transparent; color: #6a3aa0; text-decoration: underline; cursor: pointer; font-size: 11px; padding: 2px 3px; }
 .dataset-link:hover, .dataset-link:focus-visible { color: #3d1a63; }
+
+.sidebar-locale-error { margin: 0 2px; font-size: 10px; line-height: 1.35; color: #9a3412; }

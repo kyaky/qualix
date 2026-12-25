@@ -35,7 +35,7 @@ pip install -e ".[dev]"
 
 ### 桌面版（Windows）
 
-1. 从最新的 `Qualix_0.1.2_x64-setup.exe`（NSIS）或 `Qualix_0.1.2_x64_en-US.msi` 发布资产安装，或运行便携版 zip。
+1. 从最新的 `Qualix_0.1.3_x64-setup.exe`（NSIS）或 `Qualix_0.1.3_x64_en-US.msi` 发布资产安装，或运行便携版 zip。
 2. 启动 **Qualix**。桌面外壳会在一个空闲的回环端口上启动内置引擎，并在 1440×900 的原生窗口中打开 React 工作台。
 3. 除非通过 `QUALIX_PROJECT` 或命令行传入项目，否则首次启动会在 `Documents/qualix/study.qlx` 中打开或创建项目。
 
@@ -168,6 +168,8 @@ python -m qualix.cli --project study.qlx audit-stats
 | `QUALIX_SQLANY_ENGINE` / `QUALIX_SQLANY_HOME` | `.nvpx` 适配器 | SQL Anywhere 运行时位置 |
 | `QUALIX_SQLANY_CONNECT` | `.nvpx` 适配器 | 显式的 SQL Anywhere 连接字符串/凭据 |
 | `QUALIX_PREFERENCES_PATH` | 引擎、桌面版 | 覆盖用户级 `preferences.json` 路径（测试或便携配置） |
+| `QUALIX_NVP_MAX_MEDIA_BYTES` | `.nvp` 加载器 | 单个内嵌媒体对象字节上限（默认 64 MiB） |
+| `QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES` | `.nvp` 加载器 | 单次导入内嵌媒体总字节上限（默认 256 MiB） |
 
 ## 8. 界面语言
 
@@ -175,7 +177,7 @@ React 工作台和经典工作区都提供界面语言选择器：React 侧边�
 
 选择会保存到浏览器 `localStorage`（`qualix.ui.locale`）和由 `GET/PUT /api/v1/preferences/ui` 管理的用户级 `preferences.json` 文件。保存在浏览器存储之外可确保桌面外壳切换本地引擎端口或项目时仍保留语言选择。Tauri 原生菜单会在下次启动或下一次切换项目时按已保存语言重建。项目内容、编码名称、查询语法、序列化枚举值和审计记录不会被翻译。
 
-React 工作台的全部面板已完成翻译，包括导航、概览、资料、编码、编码簿、案例、框架矩阵、比较、报告、探索、QDPX、搜索、备忘录、日志、提示词与对话、AI、隐私、审计、数据集网格、问卷导入与对话框。经典工作区已翻译核心界面、导航、欢迎页、编码与导入流程；部分专业经典 HTML 视图仍可能回退为英文。此选择器与原生媒体提取已包含在 v0.1.2 中。
+所有应用自有界面均已完成英文与简体中文翻译：React 工作台（全部面板与共享对话框）、经典工作区 HTML/JS（功能区、表单、视图、生成的表格、通知与状态栏）以及 Tauri 桌面菜单/对话框标签。项目内容、编码/案例/属性名称、查询语法、序列化枚举值、审计记录与后端诊断消息不翻译。原生媒体提取与本地化界面已包含在 v0.1.3 中。
 
 ## 9. 故障排查
 

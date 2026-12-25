@@ -65,13 +65,17 @@ interface I18nContextValue {
   setLocale: (locale: Locale) => void;
   t: (key: MessageKey | string, vars?: MessageVars) => string;
   supportedLocales: readonly Locale[];
+  persistenceError: boolean;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(detectInitialLocale);
+  const [persistenceError, setPersistenceError] = useState(false);
   const changeSeqRef = useRef(0);
+  const latestPersistRef = useRef<Locale | null>(null);
+  const persistBusyRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -102,6 +106,24 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
   }, [locale]);
 
+  const flushPersist = useCallback(async function flushQueue() {
+    if (persistBusyRef.current) return;
+    const next = latestPersistRef.current;
+    if (!next) return;
+    latestPersistRef.current = null;
+    persistBusyRef.current = true;
+    try {
+      await apiV1.updateUiPreferences(next);
+      setPersistenceError(false);
+    } catch {
+      // Keep the session preference; report only when no newer write is queued.
+      if (!latestPersistRef.current) setPersistenceError(true);
+    } finally {
+      persistBusyRef.current = false;
+      if (latestPersistRef.current) void flushQueue();
+    }
+  }, []);
+
   const setLocale = useCallback((next: Locale) => {
     if (!isLocale(next)) return;
     changeSeqRef.current += 1;
@@ -111,17 +133,17 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore blocked storage.
     }
-    void apiV1.updateUiPreferences(next).catch(() => {
-      // The local selection still applies for this session.
-    });
-  }, []);
+    latestPersistRef.current = next;
+    void flushPersist();
+  }, [flushPersist]);
 
   const value = useMemo<I18nContextValue>(() => ({
     locale,
     setLocale,
     supportedLocales: SUPPORTED_LOCALES,
+    persistenceError,
     t: (key, vars) => formatMessage(locale, key, vars),
-  }), [locale, setLocale]);
+  }), [locale, setLocale, persistenceError]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

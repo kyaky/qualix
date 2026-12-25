@@ -11,6 +11,8 @@
   var cache = Object.create(null);
   var pending = Object.create(null);
   var changeSeq = 0;
+  var persistBusy = false;
+  var latestPersist = null;
 
   function isLocale(value) {
     return typeof value === "string" && SUPPORTED.indexOf(value) !== -1;
@@ -97,6 +99,26 @@
     if (select && select.value !== locale) select.value = locale;
   }
 
+  function flushPersist() {
+    if (persistBusy || !latestPersist) return;
+    var next = latestPersist;
+    latestPersist = null;
+    persistBusy = true;
+    var done = function () {
+      persistBusy = false;
+      if (latestPersist) flushPersist();
+    };
+    try {
+      fetch("/api/v1/preferences/ui", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ locale: next }),
+      }).then(done, done);
+    } catch (err) {
+      done();
+    }
+  }
+
   function setLocale(next, persist) {
     if (!isLocale(next)) return Promise.resolve(locale);
     changeSeq += 1;
@@ -107,13 +129,8 @@
       apply(document);
       syncSelect();
       if (persist) {
-        try {
-          fetch("/api/v1/preferences/ui", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json", "Accept": "application/json" },
-            body: JSON.stringify({ locale: locale }),
-          }).catch(function () { /* session preference still applies */ });
-        } catch (err) { /* ignore */ }
+        latestPersist = locale;
+        flushPersist();
       }
       window.dispatchEvent(new CustomEvent("qualix:locale", { detail: { locale: locale } }));
       return locale;
