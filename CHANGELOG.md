@@ -15,6 +15,14 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
   bounded multipart endpoint (`POST /api/v1/sources/{id}/original`) with
   confirmation, no persisted filesystem path and undo/redo journal support.
 
+- Native fidelity and interchange guards (Wave 10): password-protected native
+  projects (`ReadPassword`/`WritePassword`) are refused before any import write;
+  imported legacy matrices expose `executable: false` /
+  `legacy_options_unsupported` and reject rerun/cell evaluation instead of
+  returning empty matrices; QDPX loss-report preflight accepts the planned
+  `redaction` mode (`none`/`masked`/`consented`) so the UI discloses privacy
+  omissions accurately before export.
+
 ## [0.1.3] - 2026-12-25
 
 ### Added

@@ -4022,6 +4022,7 @@ async def api_matrix_cell(proj: Project, request: Request, app: WebApp):
     saved = matrices_svc.get(proj, mid)
     if saved is None:
         raise KeyError(f"matrix not found: {mid}")
+    matrices_svc.require_executable(saved)
     cfg = saved.get("config") or {}
     q = request.query_params
     try:
@@ -4879,8 +4880,14 @@ async def api_report_export(proj: Project, request: Request, app: WebApp):
 @_wrap
 async def api_qdpx_loss_report(proj: Project, request: Request, app: WebApp):
     from ..services import qdpx as qdpx_svc
+    unknown = sorted(set(request.query_params.keys()) - {"redaction"})
+    if unknown:
+        raise ValueError(f"unknown query parameter(s): {', '.join(unknown)}")
+    redaction = request.query_params.get("redaction", "none")
+    if redaction not in ("none", "masked", "consented"):
+        raise ValueError("redaction must be one of: none, masked, consented")
     with _read_snapshot(proj):
-        report = qdpx_svc.export_loss_report(proj)
+        report = qdpx_svc.export_loss_report(proj, redaction=redaction)
         report = dict(report)
         report["privacy_revision"] = privacy_guard_svc.privacy_revision(proj)
         return report

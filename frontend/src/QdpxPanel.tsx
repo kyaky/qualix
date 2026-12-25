@@ -72,7 +72,7 @@ export default function QdpxPanel({
     setLossLoading(true);
     setLossError(null);
     try {
-      const res = await apiV1.qdpxLossReport();
+      const res = await apiV1.qdpxLossReport(redaction);
       const rev = res.privacy_revision;
       const current = mountedRef.current && seq === lossSeqRef.current;
       if (typeof rev === "number") {
@@ -106,7 +106,7 @@ export default function QdpxPanel({
     } finally {
       if (mountedRef.current && seq === lossSeqRef.current) setLossLoading(false);
     }
-  }, [clearSensitiveLocal, t]);
+  }, [clearSensitiveLocal, redaction, t]);
 
   useEffect(() => {
     void loadLoss();

@@ -1946,7 +1946,8 @@ export const apiV1 = {
   }) => post<FrameworkView>(`/frameworks/${encodeURIComponent(id)}/cells`, body),
   graph: (mode: "relationships" | "cooccurrence" | "hierarchy") =>
     api<NetworkGraph | HierarchyGraph>(`/graph?mode=${mode}`),
-  qdpxLossReport: () => api<QdpxLossReport>("/qdpx/loss-report"),
+  qdpxLossReport: (redaction: "none" | "masked" | "consented" = "none") =>
+    api<QdpxLossReport>(`/qdpx/loss-report?redaction=${encodeURIComponent(redaction)}`),
   qdpxImport: (form: FormData) =>
     upload<Record<string, unknown>>("/qdpx/import", form),
   classificationSheetPreview: (id: string, form: FormData) =>

@@ -422,3 +422,15 @@ to evaluate them or use them as a query scope returns an explicit
 `legacy_criteria_unsupported` error rather than an empty result. Embedded media
 budgets are enforced independently in both the bridge and Python with
 `QUALIX_NVP_MAX_MEDIA_BYTES` / `QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES`.
+
+Native fidelity guards added after the media wave: a project whose native
+`Project` row carries non-empty `ReadPassword` or `WritePassword` values is
+refused before any write (remove the password in the vendor application or
+export QDPX/QDC). Imported legacy matrices expose `executable: false` and
+`execution_reason: legacy_options_unsupported`; rerun and cell drill-down
+requests fail explicitly instead of presenting an empty matrix. The QDPX
+loss-report preflight accepts `redaction=none|masked|consented` so users see
+mode-specific omissions before exporting. Authoritative select-domain metadata
+was not present in the verified native samples; observed-value inference stays
+limited to survey CSV/XLSX import and is recorded in
+`dataset_inferred_options` with a `choices_inferred` warning.

@@ -292,6 +292,11 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any], *,
     proj_rows = payload.get("project") or []
     if proj_rows:
         p = proj_rows[0]
+        if any(str(p.get(key) or "").strip()
+               for key in ("ReadPassword", "WritePassword")):
+            raise ValueError(
+                "password-protected native projects are not supported; remove "
+                "the password in the vendor application or export QDPX/QDC")
         title = _dec(p.get("Title")) or project.info().get("title") or "Imported"
         desc = _dec(p.get("Description"))
         project.execute(

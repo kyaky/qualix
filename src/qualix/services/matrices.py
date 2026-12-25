@@ -75,6 +75,23 @@ def get(project: Project, matrix_id: str) -> dict[str, Any] | None:
     return d
 
 
+def matrix_support(config: Any) -> tuple[bool, str | None]:
+    """Whether a stored matrix definition can be recomputed safely."""
+    if not isinstance(config, dict):
+        return True, None
+    if any(str(k).startswith("legacy_") for k in config):
+        return False, "legacy_options_unsupported"
+    return True, None
+
+
+def require_executable(saved: dict[str, Any]) -> None:
+    executable, reason = matrix_support(saved.get("config") or {})
+    if not executable:
+        raise ValueError(
+            "imported matrix is not executable: "
+            + (reason or "legacy_options_unsupported"))
+
+
 def update_data(project: Project, matrix_id: str, data: dict[str, Any]) -> None:
     before = [dict(project.query_one(
         "SELECT * FROM matrices WHERE item_id = ?", (matrix_id,)))]
@@ -100,11 +117,22 @@ def update_data(project: Project, matrix_id: str, data: dict[str, Any]) -> None:
 
 def list_matrices(project: Project) -> list[dict[str, Any]]:
     rows = project.query(
-        """SELECT m.item_id, m.matrix_type, i.name, i.hierarchical_name
+        """SELECT m.item_id, m.matrix_type, m.config, i.name, i.hierarchical_name
            FROM matrices m JOIN items i ON i.id = m.item_id
            ORDER BY i.hierarchical_name"""
     )
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        try:
+            cfg = json.loads(d.pop("config", None) or "{}")
+        except json.JSONDecodeError:
+            cfg = {}
+        executable, reason = matrix_support(cfg)
+        d["executable"] = executable
+        d["execution_reason"] = None if executable else reason
+        out.append(d)
+    return out
 
 
 def list_saved(project: Project) -> list[dict[str, Any]]:
@@ -122,6 +150,9 @@ def list_saved(project: Project) -> list[dict[str, Any]]:
             d["config"] = json.loads(d.get("config") or "{}")
         except json.JSONDecodeError:
             d["config"] = {}
+        executable, reason = matrix_support(d["config"])
+        d["executable"] = executable
+        d["execution_reason"] = None if executable else reason
         out.append(d)
     return out
 
@@ -133,6 +164,7 @@ def rerun(project: Project, matrix_id: str) -> dict[str, Any]:
     saved = get(project, matrix_id)
     if saved is None:
         raise KeyError(f"matrix not found: {matrix_id}")
+    require_executable(saved)
     cfg = saved.get("config") or {}
     count = cfg.get("count", "references")
     scope_ids = cfg.get("scope_ids")
