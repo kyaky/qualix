@@ -39,7 +39,7 @@ QDPX/QDC 是 Qualix 与其他 QDA 工具（包括 NVivo 自身的导出功能）
 
 在 Sources 工作区打开数据集锚点会显示**数据集网格**（服务端分页的行与列并保留原始 ordinal、脱敏预览、单元格级引用计数、单元格到响应原文导航、Open in Coding，以及同一隐私版本内的视图恢复）。`dataset provenance <source-id>` 报告属性 provenance 覆盖情况；`dataset repair-provenance <source-id>` 默认 dry-run，只有 `--apply` 才会依据导入 journal 中证实的来源补齐 `dataset_row_attributes` 链接。
 
-导入后的已知限制：不会自动创建显式的选择域选项；查询/矩阵以元数据/原始 XML 存储（不可执行）；媒体二进制大对象不会被提取；不处理受密码保护的项目；`.nvp15`/更旧版本未验证。详情与路线图：
+原生 `Source.Object` 中的内嵌 PDF/图片/音频/视频原始字节会流式写入内容寻址的 `source_blobs`，并经过大小、SHA-256 与文件魔数校验，支持去重、journal 安全引用和撤销/重做保留；缺失、超大、不支持或格式不匹配的内容会作为显式诊断报告（例如未内嵌字节的外部链接媒体）。导入后的已知限制：不会自动创建显式的选择域选项；查询/矩阵以元数据/原始 XML 存储（不可执行）；不会自动解析外部链接媒体文件；不处理受密码保护的项目；`.nvp15`/更旧版本未验证。详情与路线图：
 [`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md)。
 
 ### macOS `.nvpx`（实验性）

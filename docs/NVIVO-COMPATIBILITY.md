@@ -17,7 +17,7 @@ Date: 2026-12-25
     Excel/CSV survey files and some report/search exports.
 - "Full compatibility" therefore has two layers:
   1. **Native loading where practical**: direct `.nvp` reading on Windows
-     (implemented and verified against one official real sample).
+     (implemented and verified against two official real samples, including one media-bearing mixed-methods project).
   2. **Mac `.nvpx`, encryption and older versions**: these need SQL Anywhere or
      conversion in NVivo itself; a pure-stdlib SQL Anywhere page parser is not
      realistic. Use actionable errors plus QDPX/QDC or Windows conversion paths.
@@ -251,8 +251,10 @@ P0 (real-project usability):
    then prefer QDPX/QDC or Windows conversion.
 3. **Password-protected projects**: attaching an `.nvp` with Read/Write
    password may still succeed (NVivo passwords are not SQL Server encryption);
-   verify readability and either refuse or open read-only per policy. Extract
-   raw `Object` media bytes (PDF/audio/video/image) instead of plain text only.
+   verify readability and either refuse or open read-only per policy. Embedded
+   `Source.Object` PDF/picture/audio/video bytes are now streamed into
+   `source_blobs` with validation and diagnostics; linked/external media files
+   are still not resolved.
 4. **Typed attributes**: basic mapping is implemented (ExtendedItem DataType to
    text/integer/number/date/boolean plus typed value fields) with conservative
    text fallback for native sentinel values. Remaining: explicit option
@@ -384,3 +386,29 @@ shared architecture and a default-disabled `.nvpx` adapter skeleton are landed:
   (optional sqlanydb) -> Tauri `.app`/`.dmg` with `.icns`; if SQL Anywhere 16 is
   Intel-only, start with x86_64 and validate Rosetta/arm64 on Apple Silicon;
   code signing/notarization are release gates.
+
+## 9. Native media extraction fixture (2026-12-25)
+
+The official Lumivero/QS sample **Wellbeing OWN Phase1** (47 MB, SHA-256
+`8deb996c2e37748dae37bafad89550e44c7380eeaa15203cac2b6b1b9d89dc6a`, downloaded
+from the public QSR sample-project URL and kept outside the repository) was
+probed with LocalDB. Its `Source.Object` column stores original binary content:
+14 PDF sources carry valid `%PDF-` bytes (14,284,394 bytes total); two video
+sources (`Item.TypeId=32`) have zero-length `Source.Object` and are therefore
+external/unembedded rather than extractable byte streams.
+
+The bridge now streams `Source.Object` for media/PDF item types (31-34)
+sequentially via `GetBytes` into private temporary files, bounded by
+`QUALIX_NVP_MAX_MEDIA_BYTES` (64 MiB per object) and
+`QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES` (256 MiB per import), and emits a compact
+manifest (source ID, opaque token, source/item type, byte length, SHA-256,
+status). The Python importer validates token format, length, hash and file magic
+against the mapped subtype, streams validated bytes into content-addressed
+`source_blobs`, deduplicates identical content, updates `sources.blob_sha256`
+and metadata, and records structured diagnostics for missing content, oversized
+objects, unsupported types, format mismatches and staging errors. Raw bytes are
+never placed in JSON, reports or journal snapshots; undo/redo restores the blob
+reference and GC preserves blobs referenced by journal snapshots. On the
+Wellbeing fixture the import extracted 14 PDFs and reported two
+`missing_content` video diagnostics; the original `.nvp` SHA-256 was unchanged.
+Linked/external media files are not resolved and no network access is used.

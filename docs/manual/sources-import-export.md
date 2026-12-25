@@ -102,11 +102,12 @@ identifier, and cell references/whole-column references are imported with
 dataset coordinates. Typed attributes map from native metadata and fall back
 to text when native sentinel values are present.
 
-Known fidelity limits (reported in the import result): queries/matrices
-imported as metadata/raw XML (not executable), original media blobs not
-extracted, and the row-scoped original-value snapshot plus explicit select
-options are not yet stored. See [Native formats](formats-and-compatibility.md)
-for the full picture.
+Embedded PDF/picture/audio/video bytes are extracted into content-addressed
+`source_blobs` with SHA-256 validation and import diagnostics; linked/external
+media files are not resolved. Known fidelity limits (reported in the import
+result): queries/matrices imported as metadata/raw XML (not executable), and
+explicit select-domain options are not created automatically. See
+[Native formats](formats-and-compatibility.md) for the full picture.
 
 ## Reports & export pack
 

@@ -8,6 +8,15 @@ versions follow [Semantic Versioning](https://semver.org/) once past 1.0.
 
 ### Added
 
+- Native media extraction for `.nvp` imports: the LocalDB bridge streams
+  `Source.Object` PDF/picture/audio/video bytes sequentially into private
+  temporary files with a compact manifest (item ID, opaque token, length,
+  SHA-256, status); the importer validates size, hash and magic, streams into
+  content-addressed `source_blobs`, deduplicates identical content, records
+  diagnostics for missing/oversized/unsupported/mismatched objects, keeps raw
+  bytes out of journals and preserves blobs across undo/redo and GC. Verified on
+  the official Wellbeing OWN Phase1 sample: 14 PDFs (14,284,394 bytes) extracted
+  and two non-embedded video sources reported as `missing_content`.
 - Offline application localization foundation: shared `en` and `zh-CN` JSON
   catalogs under `static/i18n/`, a React `I18nProvider` and classic workspace
   adapter with live switching, a cross-origin preference endpoint

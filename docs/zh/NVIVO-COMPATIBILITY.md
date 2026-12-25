@@ -81,7 +81,7 @@
 P0（影响真实项目可用性）：
 1. **数据集（survey）完整加载**：已完成核心链路（完整行导出 → per-response sources + cell regions + datasets 表 + case 绑定 + 引用映射）、行级原始值快照与撤回清理、QDPX cell 投影、阅读器高亮。Sources 工作区已提供注重隐私的数据集网格（行/列分页、返回状态保留、单元格导航、基于证据的 provenance 诊断/修复）。剩余：显式 select 域 options 策略、UTF-16 偏移与其他版本样本验证。
 2. **Mac `.nvpx`**：SQL Anywhere 读取。当前已提供默认关闭的适配器骨架（见第 8 节）；真实 Mac 项目上仍需完成运行时、凭据、连接隔离、抽取超时与保真度验证，未验证前建议导出 QDPX/QDC 或在 Windows 转换。
-3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Object` 原始媒体字节按需提取（PDF/音视频/图片），避免仅 plain text。
+3. **密码保护项目**：Read/Write password 的 `.nvp` 直接 attach 仍可能成功（NVivo 密码不是 SQL Server 加密），需要验证是否可读取并按策略拒绝/只读；`Source.Object` 内嵌 PDF/图片/音视频字节已支持流式提取到 `source_blobs` 并带有校验与诊断，外部链接媒体文件仍未解析。
 4. **类型化属性**：已实现基础映射（ExtendedItem DataType → text/integer/number/date/boolean，`value_number/value_date/value_bool`），并对包含 native 哨兵值（Unassigned/Not Applicable）的属性保守回退 text；剩余：显式 options 域、更多版本 DataType 样本验证、QDPX/报表对 typed value 的完整覆盖。
 5. **Queries / Matrices / Sets 可执行化**：目前存 raw XML（`legacy_options_xml`/`legacy_criteria_xml`），13 queries/16 matrices 不可在 qualix 运行/导出；需要解析 NVivo query/matrix options 或至少明确 loss，不谎报支持。
 6. **Type14 等未映射节点**：报告 loss 原因（已加 `skipped_references`），评估是否应作为结果/矩阵节点保留或安全丢弃。
@@ -133,3 +133,9 @@ python -m qualix.cli --project out.qlx --json import-nvivo "C:\path\to\sample.nv
 - 抽取使用 DB-API `cursor.description` 动态列、只读 allowlist schema `wiwalisataob2aaf`，有 `Deleted` 列时强制 `Deleted = 0`，缺失核心表报错、缺失可选表报告；Mac 名称编码/Unicode 偏移需真实 Mac 项目再验证。
 - 测试门禁 A/B 已落地：`tests/test_nvpx_macos.py`（检测/冲突、默认禁用、运行时发现、伪 DB-API Deleted 过滤/核心表校验、伪引擎只读参数与清理、缺凭据 fail-closed）+ 既有 Windows 真实 sample 回归；C/D/E（macOS 运行时、真实 Mac 项目、签名分发包）仍需 macOS runner 与真实 `.nvpx` 样本，未验证前不宣称生产可用。
 - macOS 打包：原生 runner 上 build frontend → PyInstaller sidecar（可选 sqlanydb）→ Tauri `.app`/`.dmg`，含 `.icns`；SA16 若仅 Intel 先出 x86_64，Apple Silicon 需验证 Rosetta/arm64 运行时；代码签名/notarization 作为发布门禁。
+
+## 9. 原生媒体提取样本验证（2026-12-25）
+
+官方 Lumivero/QS 样本 **Wellbeing OWN Phase1**（47 MB，SHA-256 `8deb996c2e37748dae37bafad89550e44c7380eeaa15203cac2b6b1b9d89dc6a`，从公开 QSR 样本项目地址下载并保存在仓库之外）经 LocalDB 探查：`Source.Object` 列保存原始二进制内容，其中 14 个 PDF 来源包含合法 `%PDF-` 字节（共 14,284,394 字节）；两个视频来源（`Item.TypeId=32`）的 `Source.Object` 长度为 0，属于未内嵌/外部内容而非可提取字节流。
+
+桥接脚本现在对媒体/PDF item 类型（31-34）使用 `GetBytes` 顺序流式读取 `Source.Object` 到私有临时文件，受 `QUALIX_NVP_MAX_MEDIA_BYTES`（单对象 64 MiB）和 `QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES`（单次导入 256 MiB）限制，并生成紧凑 manifest（来源 ID、临时 token、来源/item 类型、字节数、SHA-256、状态）。Python 导入器校验 token 格式、长度、哈希与文件魔数后，将字节流式写入内容寻址的 `source_blobs`，对相同内容去重，更新 `sources.blob_sha256` 与 metadata，并对缺失内容、超大对象、不支持类型、格式不匹配和暂存错误给出结构化诊断。原始字节不会进入 JSON、报告或 journal 快照；撤销/重做恢复 blob 引用，GC 会保留 journal 快照引用。该样本实测提取 14 个 PDF，并报告 2 个视频 `missing_content` 诊断；原 `.nvp` 的 SHA-256 保持不变。外部链接媒体文件不会自动解析，也不进行任何网络访问。

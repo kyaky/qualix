@@ -59,7 +59,7 @@ whether or not a vendor still sells a licence for it.
 - **AI assists; you decide.** Grounded suggestions must quote the source verbatim. Provider calls
   are previewed, consent-gated and audited; the app works fully offline without any AI provider.
 - **Interoperability without lock-in.** REFI-QDA QDPX/QDC import and export, plus native loading of
-  Windows `.nvp` projects into `.qlx` (verified against one official NVivo R14.23.0 sample; see
+  Windows `.nvp` projects into `.qlx` (verified against two official NVivo Windows samples; see
   limitations below).
 - **Open source, no telemetry.** AGPL-3.0-or-later; no cloud and no network calls unless you
   explicitly configure an AI provider. Windows desktop builds are verified; macOS packaging is
@@ -127,12 +127,12 @@ Taguette, LibreQDA). Product capabilities change; check current vendor docs.
 | Project format you can inspect and copy | ✅ single portable SQLite `.qlx` | ◐ proprietary project databases; QDPX/QDC exchange | ◐ project files (often SQLite or XML) |
 | Text coding, codebook, coverage | ✅ | ✅ | ✅ |
 | PDF/DOCX/HTML/RTF/ODT/CSV/XLSX sources | ✅ | ✅ | ◐ varies |
-| Audio/video/image coding, built-in transcription | ◐ text/PDF/dataset sources today; original media blobs and AV coding are on the roadmap; transcription/OCR are deliberate non-goals | ✅ strong media + AI transcription | ◐ limited |
+| Audio/video/image coding, built-in transcription | ◐ text/PDF/dataset sources today; embedded PDF/picture/audio/video bytes extract into source_blobs; interactive AV/rectangle coding is on the roadmap; transcription/OCR are deliberate non-goals | ✅ strong media + AI transcription | ◐ limited |
 | Cases, classifications, typed attributes, survey datasets | ✅ native; native `.nvp` survey import still partial | ✅ | ◐ varies |
 | Coding queries/QQL, matrices, crosstabs, framework matrices, reliability | ✅ | ✅ | ◐ limited |
 | Visualisations | ✅ co-occurrence graph + charts (no full network editor yet) | ✅ mature network/mind-map editors | ◐ limited |
 | REFI-QDA QDPX / QDC interchange | ✅ with detailed loss reports | ✅ (coverage varies by tool) | ◐ varies |
-| Import another tool's native project | ✅ Windows `.nvp` verified on one official sample; `.nvpx` experimental/gated | ◐ some suites offer converters | ✖ generally not |
+| Import another tool's native project | ✅ Windows `.nvp` verified on two official samples; `.nvpx` experimental/gated | ◐ some suites offer converters | ✖ generally not |
 | AI assistance | ✅ optional, local or BYOK, source-verbatim grounding, consent-gated, no embeddings/ASR by design | ✅ built-in (usually paid/cloud) | ✖ / ◐ varies |
 | Multi-user cloud collaboration | ✖ single-user local by design | ✅ team/cloud tiers | ✖ / ◐ |
 | Consent registry, withdrawal purge, PII masking in the data model | ✅ | ◐ audit/admin controls vary | ✖ / ◐ |
@@ -235,8 +235,8 @@ payload, drops the temporary database, verifies the original file's SHA-256 at r
 integration tests additionally check that mtime is unchanged), and imports everything as one
 ordinary import command group that can be undone in the session.
 
-**What has actually been verified:** one official NVivo R14.23.0 Windows sample, **Top High School
-Alumnae Survey** (Project.Version 20.8.0.3). After import: 104 codes, 520 cases, 19 attributes,
+**What has actually been verified:** two official NVivo Windows samples. The first is **Top High
+School Alumnae Survey** (R14.23.0, Project.Version 20.8.0.3). After import: 104 codes, 520 cases, 19 attributes,
 9,861 attribute values, **6,318 coding references imported out of 17,465 `NodeReference` rows**
 (the remaining 11,147 are skipped and reported in the loss diagnostics, predominantly Type 14
 matrix/result connection nodes), 3 sources + 3 memos, 8 sets, 13 queries and 16 matrices.
@@ -250,8 +250,12 @@ integer) and fall back to text when native sentinel values ("Unassigned"/"Not Ap
 present; 9,342 response-derived attribute assignments are linked in `dataset_row_attributes` for
 withdrawal provenance. Known limits: the attribute derived from a codable column has no physical
 classifying column and remains reported as incomplete provenance; queries and matrices are imported
-as metadata/raw XML and cannot be executed by Qualix; original media blobs are not extracted. No
-other NVivo version or sample has been verified.
+as metadata/raw XML and cannot be executed by Qualix. The second official sample, **Wellbeing OWN
+Phase1**, verified embedded media extraction: 14 PDF sources with original `%PDF` bytes (14,284,394
+bytes total) are streamed into content-addressed `source_blobs` with SHA-256 validation, dedup and
+undo/redo preservation; two video sources whose content was not embedded are reported as
+`missing_content` diagnostics. Linked/external media files are not resolved, and other NVivo
+versions or samples remain unverified.
 
 See [`docs/NVIVO-COMPATIBILITY.md`](docs/NVIVO-COMPATIBILITY.md) for the format research, adapter
 design, version notes, known gaps and macOS `.nvpx` gates.
@@ -287,7 +291,7 @@ design, version notes, known gaps and macOS `.nvpx` gates.
 
 Completed and unfinished work is tracked in [`ROADMAP.md`](ROADMAP.md). Highlights of what is still open:
 
-- Complete native NVivo survey-dataset import (full dataset rows/columns, case-dataset row binding, cell-region references), typed attributes/options, media blobs and password-protected projects.
+- Complete native NVivo survey-dataset import (full dataset rows/columns, case-dataset row binding, cell-region references), typed attributes/options, linked/external media resolution and password-protected projects.
 - Type 14 result references stay skipped with exact loss reporting; the parity matrix discrepancy was traced to one post-matrix coding (historical matrices match 32/32; live counting is unchanged).
 - Executable mapping of imported NVivo queries/matrices/dynamic sets; event-log/users migration.
 - macOS `.nvpx` runtime gate (SQL Anywhere connect/extraction with a real populated Mac project), connection isolation and extraction timeouts, then a validated signed/notarized `.app`/`.dmg`.

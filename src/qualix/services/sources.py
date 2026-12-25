@@ -203,6 +203,81 @@ def _store_blob(project: Project, data: bytes) -> str:
     return digest
 
 
+def store_blob_path(project: Project, path: Path, *, sha256: str,
+                    byte_length: int | None = None) -> str:
+    """Stream a private temporary file into the content-addressed blob store.
+
+    The caller must already have validated the stream hash/length.  Existing
+    rows are byte-compared (also streamed) so a SHA-256 collision cannot
+    silently substitute different content.
+    """
+    digest = sha256.lower()
+    expected = int(byte_length if byte_length is not None else path.stat().st_size)
+    existing = project.query_one(
+        "SELECT rowid, size_bytes FROM source_blobs WHERE sha256 = ?",
+        (digest,))
+    if existing is not None:
+        if int(existing["size_bytes"]) != expected:
+            raise ValueError("source blob store hash collision")
+        if hasattr(project.conn, "blobopen"):
+            with project.conn.blobopen(
+                    "source_blobs", "data", int(existing["rowid"]),
+                    readonly=True) as blob:
+                with path.open("rb") as handle:
+                    offset = 0
+                    while True:
+                        chunk = handle.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        if bytes(blob[offset:offset + len(chunk)]) != chunk:
+                            raise ValueError("source blob store hash collision")
+                        offset += len(chunk)
+        else:
+            if bytes(project.conn.execute(
+                    "SELECT data FROM source_blobs WHERE sha256 = ?",
+                    (digest,)).fetchone()[0]) != path.read_bytes():
+                raise ValueError("source blob store hash collision")
+        return digest
+    project.execute(
+        "INSERT INTO source_blobs(sha256, data, size_bytes, created_at) "
+        "VALUES (?, zeroblob(?), ?, ?)",
+        (digest, expected, expected, utcnow()))
+    row = project.query_one(
+        "SELECT rowid FROM source_blobs WHERE sha256 = ?", (digest,))
+    if hasattr(project.conn, "blobopen"):
+        try:
+            with project.conn.blobopen(
+                    "source_blobs", "data", int(row["rowid"]),
+                    readonly=False) as blob:
+                with path.open("rb") as handle:
+                    offset = 0
+                    while True:
+                        chunk = handle.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        blob[offset:offset + len(chunk)] = chunk
+                        offset += len(chunk)
+            if offset != expected:
+                raise ValueError("source blob size changed while streaming")
+        except Exception:
+            # The surrounding legacy import transaction rolls back the row;
+            # if called standalone, remove the incomplete row explicitly.
+            try:
+                project.execute(
+                    "DELETE FROM source_blobs WHERE sha256 = ?", (digest,))
+            except Exception:
+                pass
+            raise
+    else:
+        data = path.read_bytes()
+        if len(data) != expected:
+            raise ValueError("source blob size changed while streaming")
+        project.execute(
+            "UPDATE source_blobs SET data = ? WHERE sha256 = ?",
+            (data, digest))
+    return digest
+
+
 def _journal_blob_refs(project: Project) -> set[str]:
     """Actual ``sources.blob_sha256`` values held in undo/redo snapshots."""
     refs: set[str] = set()

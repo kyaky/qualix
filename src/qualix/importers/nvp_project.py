@@ -45,7 +45,8 @@ _BRIDGE_SCRIPT = r'''
 param(
   [Parameter(Mandatory=$true)][string]$InputFile,
   [Parameter(Mandatory=$true)][string]$DbName,
-  [Parameter(Mandatory=$true)][string]$OutputFile
+  [Parameter(Mandatory=$true)][string]$OutputFile,
+  [string]$BlobDir = ""
 )
 $ErrorActionPreference = "Stop"
 $instances = @($env:QUALIX_NVIVO_SQL_INSTANCE, "(localdb)\MSSQLLocalDB", "(localdb)\QSRNVIVO20.6", "(localdb)\QSRNVIVO12") | Where-Object { $_ }
@@ -198,6 +199,73 @@ try {
     })
   }
   $out.datasets = $datasets
+  # Native media / PDF original bytes: stream Source.Object sequentially into
+  # opaque temp files. Python validates magic, hashes and size before storing
+  # content-addressed rows in source_blobs; no raw bytes enter the JSON payload.
+  $media = New-Object System.Collections.ArrayList
+  if ($BlobDir) {
+    New-Item -ItemType Directory -Force -Path $BlobDir | Out-Null
+    $maxBlob = 67108864
+    if ($env:QUALIX_NVP_MAX_MEDIA_BYTES) { $maxBlob = [int64]$env:QUALIX_NVP_MAX_MEDIA_BYTES }
+    $maxTotal = 268435456
+    if ($env:QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES) { $maxTotal = [int64]$env:QUALIX_NVP_MAX_MEDIA_TOTAL_BYTES }
+    $totalBlob = [int64]0
+    $mcmd = $conn.CreateCommand(); $mcmd.CommandTimeout = 600
+    $mcmd.CommandText = "SELECT s.Item_Id, i.TypeId, s.TypeId, CAST(DATALENGTH(s.Object) AS BIGINT), s.Object FROM [$DbName].dbo.Source s JOIN [$DbName].dbo.Item i ON i.Id = s.Item_Id WHERE s.Object IS NOT NULL AND DATALENGTH(s.Object) > 0 AND i.TypeId IN (31,32,33,34) ORDER BY s.Item_Id"
+    $mr = $mcmd.ExecuteReader([System.Data.CommandBehavior]::SequentialAccess)
+    while ($mr.Read()) {
+      $mItem = [string]$mr.GetValue(0)
+      $mItemType = [int]$mr.GetInt32(1)
+      $mSourceType = [int]$mr.GetInt32(2)
+      $mLen = [int64]$mr.GetInt64(3)
+      $entry = [ordered]@{
+        item_id = $mItem; item_type = $mItemType; source_type = $mSourceType;
+        byte_length = $mLen; token = $null; sha256 = $null; status = "ok"
+      }
+      if ($mLen -gt $maxBlob) {
+        $entry.status = "oversized"; [void]$media.Add($entry); continue
+      }
+      if (($totalBlob + $mLen) -gt $maxTotal) {
+        $entry.status = "total_oversized"; [void]$media.Add($entry); continue
+      }
+      $token = [guid]::NewGuid().ToString("N")
+      $target = Join-Path $BlobDir ($token + ".bin")
+      $fs = $null; $sha = $null
+      try {
+        $fs = [System.IO.File]::Create($target)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $buf = New-Object byte[] 1048576
+        [int64]$offset = 0; [int64]$remaining = $mLen
+        while ($remaining -gt 0) {
+          $want = [int][Math]::Min([int64]$buf.Length, $remaining)
+          $read = $mr.GetBytes(4, $offset, $buf, 0, $want)
+          if ($read -le 0) { break }
+          $fs.Write($buf, 0, $read)
+          [void]$sha.TransformBlock($buf, 0, $read, $null, 0)
+          $offset += $read; $remaining -= $read
+        }
+        [void]$sha.TransformFinalBlock([byte[]]@(), 0, 0)
+        $fs.Close(); $fs = $null
+        if ($remaining -ne 0) {
+          $entry.status = "read_error"
+        } else {
+          $entry.token = $token
+          $entry.sha256 = [BitConverter]::ToString($sha.Hash).Replace("-", "").ToLowerInvariant()
+          $totalBlob += $mLen
+        }
+      } catch {
+        $entry.status = "extract_error"
+      } finally {
+        if ($fs) { $fs.Close() }
+        if ($sha) { $sha.Dispose() }
+        if ($entry.status -ne "ok") { try { Remove-Item -Force -ErrorAction SilentlyContinue $target } catch {} }
+      }
+      [void]$media.Add($entry)
+    }
+    $mr.Close()
+  }
+  # Keep manifest compact: one entry per media/PDF source, no file contents.
+  $out.media = $media
   $json = $out | ConvertTo-Json -Depth 6 -Compress
   [System.IO.File]::WriteAllText($OutputFile, $json, (New-Object System.Text.UTF8Encoding($false)))
 } finally {
@@ -282,9 +350,15 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def run_nvp_bridge(path: str | Path, *, timeout: int = 600) -> dict[str, Any]:
+def run_nvp_bridge(path: str | Path, *, timeout: int = 600,
+                   media_dir: str | Path | None = None) -> dict[str, Any]:
     """Attach a temporary copy of an NVivo ``.nvp`` to SQL Server LocalDB and
-    return the bridge JSON payload (see legacy_project)."""
+    return the bridge JSON payload (see legacy_project).
+
+    When *media_dir* is given, original PDF/picture/audio/video bytes are
+    streamed into that private temporary directory and described by the
+    payload ``media`` manifest (never embedded in JSON).
+    """
     p = Path(path)
     fmt = detect_nvp_format(p)
     if fmt == "nvpx-project":
@@ -323,12 +397,19 @@ def run_nvp_bridge(path: str | Path, *, timeout: int = 600) -> dict[str, Any]:
         except OSError as exc:
             raise NvpFormatError(f"cannot prepare temporary project copy: {exc}") from exc
         script_path.write_text(_BRIDGE_SCRIPT, encoding="utf-8")
+        bridge_args = [
+            ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "Bypass", "-File", str(script_path),
+            "-InputFile", str(copy_path), "-DbName", db_name,
+            "-OutputFile", str(out_path),
+        ]
+        if media_dir is not None:
+            md = Path(media_dir)
+            md.mkdir(parents=True, exist_ok=True)
+            bridge_args += ["-BlobDir", str(md)]
         try:
             proc = subprocess.run(
-                [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                 "Bypass", "-File", str(script_path),
-                 "-InputFile", str(copy_path), "-DbName", db_name,
-                 "-OutputFile", str(out_path)],
+                bridge_args,
                 capture_output=True, text=True, encoding="utf-8",
                 errors="replace", timeout=timeout,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -372,12 +453,14 @@ def import_nvp_project(project: Project, path: str | Path, *,
     if fmt == "nvpx-project":
         from .nvpx_macos import import_nvpx_project
         return import_nvpx_project(project, p, timeout=timeout)
-    payload = run_nvp_bridge(p, timeout=timeout)
-    sha_after = _file_sha256(p)
-    if sha_before != sha_after:
-        raise NvpFormatError(
-            "NVivo project file changed while it was being read; aborting import")
-    report = import_legacy_export(project, payload)
+    with tempfile.TemporaryDirectory(prefix="qualix-nvivo-media-") as media_td:
+        media_dir = Path(media_td)
+        payload = run_nvp_bridge(p, timeout=timeout, media_dir=media_dir)
+        sha_after = _file_sha256(p)
+        if sha_before != sha_after:
+            raise NvpFormatError(
+                "NVivo project file changed while it was being read; aborting import")
+        report = import_legacy_export(project, payload, media_dir=media_dir)
     proj_rows = payload.get("project") or []
     version = proj_rows[0].get("Version") if proj_rows else None
     report = dict(report)

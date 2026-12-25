@@ -14,9 +14,11 @@ framework matrices, models and reports.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 from ..constants import AICoder, ItemType, QueryType
@@ -229,16 +231,18 @@ def _legacy_journal_ops(
     return forward, inverse
 
 
-def import_legacy_export(project: Project, payload: dict[str, Any]) -> dict[str, Any]:
+def import_legacy_export(project: Project, payload: dict[str, Any], *,
+                         media_dir: Path | None = None) -> dict[str, Any]:
     """Atomically import *payload* (legacy export JSON) into *project*.
 
     Captures a reversible row diff and records one compound ``legacy.import``
     undo command so a bulk import never sits beneath unrelated commands on the
-    undo stack.
+    undo stack.  When *media_dir* is supplied, validated native media files
+    referenced by ``payload["media"]`` are streamed into ``source_blobs``.
     """
     with project.transaction():
         before = _snapshot_legacy_tables(project)
-        report = _import_legacy_export_impl(project, payload)
+        report = _import_legacy_export_impl(project, payload, media_dir=media_dir)
         after = _snapshot_legacy_tables(project)
         forward_ops, inverse_ops = _legacy_journal_ops(before, after)
         from ..services import audit as audit_svc
@@ -252,7 +256,8 @@ def import_legacy_export(project: Project, payload: dict[str, Any]) -> dict[str,
         return report
 
 
-def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dict[str, Any]:
+def _import_legacy_export_impl(project: Project, payload: dict[str, Any], *,
+                                media_dir: Path | None = None) -> dict[str, Any]:
     """Import *payload* (legacy export JSON) into *project*."""
     report: dict[str, Any] = {
         "items": 0, "sources": 0, "memos": 0, "codes": 0,
@@ -276,6 +281,9 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
         "dataset_span_adjustments": {},
         "duplicate_references": 0,
         "dataset_diagnostics": [],
+        "media_extracted": 0, "media_bytes": 0, "media_deduped": 0,
+        "media_skipped": 0, "media_by_type": {},
+        "media_diagnostics": [], "media_diagnostics_truncated": 0,
     }
 
     # ---- project metadata -------------------------------------------------
@@ -506,6 +514,8 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
             report["sources"] += 1
         else:
             report["memos"] += 1
+    _extract_native_media(project, payload, mapped, source_rows, report,
+                          media_dir)
     for nid, (itype, subtype) in mapped.items():
         if itype == ItemType.CODE:
             report["codes"] += 1
@@ -960,6 +970,159 @@ def _import_legacy_export_impl(project: Project, payload: dict[str, Any]) -> dic
 
     project.touch()
     return report
+
+
+_MEDIA_SUBTYPES = {"pdf", "picture", "audio", "video"}
+
+
+def _media_magic_ok(subtype: str, head: bytes) -> bool:
+    h = head[:16]
+    if subtype == "pdf":
+        return h.startswith(b"%PDF-")
+    if subtype == "picture":
+        return (h.startswith(b"\xff\xd8\xff")
+                or h.startswith(b"\x89PNG\r\n\x1a\n")
+                or h.startswith(b"GIF87a") or h.startswith(b"GIF89a")
+                or h.startswith(b"BM")
+                or h.startswith(b"II*\x00") or h.startswith(b"MM\x00*")
+                or (h.startswith(b"RIFF") and head[8:12] == b"WEBP"))
+    if subtype == "audio":
+        return (h.startswith(b"ID3") or h[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")
+                or (h.startswith(b"RIFF") and head[8:12] == b"WAVE")
+                or h.startswith(b"OggS") or h.startswith(b"fLaC")
+                or (h[4:8] == b"ftyp"))
+    if subtype == "video":
+        return (h.startswith(b"\x1aE\xdf\xa3")
+                or (h.startswith(b"RIFF") and head[8:12] == b"AVI ")
+                or h.startswith(b"OggS") or h[4:8] == b"ftyp"
+                or h[4:8] in (b"moov", b"mdat", b"wide")
+                or h.startswith(b"\x00\x00\x01\xba")
+                or h.startswith(b"FLV\x01"))
+    return False
+
+
+def _media_diag(report: dict[str, Any], item_id: str, reason: str,
+                subtype: str | None = None) -> None:
+    report["media_skipped"] = int(report.get("media_skipped") or 0) + 1
+    diagnostics = report.setdefault("media_diagnostics", [])
+    if len(diagnostics) >= 200:
+        report["media_diagnostics_truncated"] = int(
+            report.get("media_diagnostics_truncated") or 0) + 1
+        return
+    entry: dict[str, Any] = {"item_id": item_id, "reason": reason}
+    if subtype:
+        entry["subtype"] = subtype
+    diagnostics.append(entry)
+
+
+def _extract_native_media(project: Project, payload: dict[str, Any],
+                          mapped: dict[str, tuple[str, str | None]],
+                          source_rows: dict[str, dict[str, Any]],
+                          report: dict[str, Any],
+                          media_dir: Path | None) -> None:
+    """Validate bridge-staged native media files and stream them into blobs."""
+    from ..services import sources as sources_svc
+    entries = payload.get("media")
+    if not isinstance(entries, list):
+        entries = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        sid = _guid(entry.get("item_id"))
+        if not sid:
+            continue
+        if sid not in source_rows:
+            _media_diag(report, sid, "source_missing")
+            continue
+        spec = mapped.get(sid)
+        subtype = spec[1] if spec else None
+        if subtype not in _MEDIA_SUBTYPES:
+            _media_diag(report, sid, "unsupported_type", subtype)
+            continue
+        seen.add(sid)
+        status = str(entry.get("status") or "ok")
+        if status != "ok":
+            _media_diag(report, sid, status, subtype)
+            continue
+        if media_dir is None:
+            _media_diag(report, sid, "staging_unavailable", subtype)
+            continue
+        token = str(entry.get("token") or "")
+        if not re.fullmatch(r"[0-9a-f]{32}", token):
+            _media_diag(report, sid, "invalid_token", subtype)
+            continue
+        blob_path = Path(media_dir) / f"{token}.bin"
+        if not blob_path.is_file():
+            _media_diag(report, sid, "missing_file", subtype)
+            continue
+        try:
+            byte_length = int(entry.get("byte_length"))
+        except (TypeError, ValueError):
+            _media_diag(report, sid, "invalid_length", subtype)
+            continue
+        if byte_length < 1 or blob_path.stat().st_size != byte_length:
+            _media_diag(report, sid, "size_mismatch", subtype)
+            continue
+        expected_sha = str(entry.get("sha256") or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+            _media_diag(report, sid, "invalid_hash", subtype)
+            continue
+        digest = hashlib.sha256()
+        head = b""
+        try:
+            with blob_path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    if len(head) < 32:
+                        head += chunk[:32 - len(head)]
+                    digest.update(chunk)
+        except OSError:
+            _media_diag(report, sid, "read_error", subtype)
+            continue
+        if digest.hexdigest() != expected_sha:
+            _media_diag(report, sid, "hash_mismatch", subtype)
+            continue
+        if not _media_magic_ok(subtype, head):
+            _media_diag(report, sid, "format_mismatch", subtype)
+            continue
+        already = bool(project.scalar(
+            "SELECT 1 FROM source_blobs WHERE sha256 = ?", (expected_sha,)))
+        try:
+            stored = sources_svc.store_blob_path(
+                project, blob_path, sha256=expected_sha,
+                byte_length=byte_length)
+        except (OSError, ValueError):
+            _media_diag(report, sid, "store_error", subtype)
+            continue
+        meta_text = project.scalar(
+            "SELECT metadata FROM sources WHERE item_id = ?", (sid,)) or "{}"
+        try:
+            meta = json.loads(meta_text)
+            if not isinstance(meta, dict):
+                meta = {}
+        except (TypeError, ValueError):
+            meta = {}
+        meta["media"] = {
+            "extracted": True, "subtype": subtype,
+            "byte_length": byte_length, "sha256": stored,
+        }
+        project.execute(
+            "UPDATE sources SET blob_sha256 = ?, metadata = ? WHERE item_id = ?",
+            (stored, json.dumps(meta, ensure_ascii=False), sid))
+        report["media_extracted"] = int(report.get("media_extracted") or 0) + 1
+        report["media_bytes"] = int(report.get("media_bytes") or 0) + byte_length
+        if already:
+            report["media_deduped"] = int(report.get("media_deduped") or 0) + 1
+        by_type = report.setdefault("media_by_type", {})
+        by_type[subtype] = int(by_type.get(subtype) or 0) + 1
+    for sid in sorted(source_rows):
+        spec = mapped.get(sid)
+        subtype = spec[1] if spec else None
+        if subtype in _MEDIA_SUBTYPES and sid not in seen:
+            _media_diag(report, sid, "missing_content", subtype)
 
 
 def _is_number(value: str) -> bool:

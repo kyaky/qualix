@@ -72,11 +72,16 @@ coverage; `dataset repair-provenance <source-id>` is a dry-run and
 `--apply` only links live attribute values that the import journal proves came
 from the payload.
 
-Known limits after import: explicit select-domain options are not created
-automatically, queries/matrices are stored as
-metadata/raw XML (not executable), media blobs are not extracted,
-password-protected projects are not handled, and `.nvp15`/older versions are
-unverified. Details and roadmap:
+Embedded original PDF/picture/audio/video bytes are streamed from native
+`Source.Object` into content-addressed `source_blobs` with size, SHA-256 and
+magic validation, deduplication, journal-safe references and undo/redo
+preservation; missing, oversized, unsupported or mismatched content is reported
+as explicit diagnostics (for example external/linked media with no embedded
+bytes). Known limits after import: explicit select-domain options are not
+created automatically, queries/matrices are stored as
+metadata/raw XML (not executable), linked/external media files are not
+resolved, password-protected projects are not handled, and `.nvp15`/older
+versions are unverified. Details and roadmap:
 [`docs/NVIVO-COMPATIBILITY.md`](../NVIVO-COMPATIBILITY.md).
 
 ### macOS `.nvpx` (experimental)
